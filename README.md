@@ -10,7 +10,9 @@ go-tiny-claw/
 │   ├── schema/              # 【公共数据结构】
 │   │   └── message.go       # 统一的消息与工具调用类型定义
 │   └── tools/               # 【工具与执行层】
-│       └── registry.go      # 工具注册与分发接口
-        └── read_file.go     # 【新增】真实的 read_file 工具实现
+│       ├── registry.go      # 工具注册与分发接口
+│       ├── read_file.go     # 【新增】真实的 read_file 工具实现
+│       ├── write_file.go    # 【新增】写入文件工具
+│       └── bash.go          # 【新增】执行命令工具：YOLO 哲学的核心
 ├── go.mod
 └── README.md
