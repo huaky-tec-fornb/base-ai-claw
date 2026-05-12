@@ -34,10 +34,10 @@ func NewRegistry() Registry {
 func (r *registryImpl) Register(tool BaseTool) {
 	name := tool.Name()
 	if _, exists := r.tools[name]; exists {
-		log.Printf("[Warning] 工具 '%s' 已经被注册，将被覆盖。\n", name)
+		log.Printf("[Warning] 技能 '%s' 已经被注册，将被覆盖。\n", name)
 	}
 	r.tools[name] = tool
-	log.Printf("[Registry] 成功挂载工具: %s\n", name)
+	//log.Printf("[Registry] 成功挂载技能: %s\n", name)
 }
 
 func (r *registryImpl) GetAvailableTools() []schema.ToolDefinition {
@@ -51,7 +51,7 @@ func (r *registryImpl) GetAvailableTools() []schema.ToolDefinition {
 func (r *registryImpl) Execute(ctx context.Context, call schema.ToolCall) schema.ToolResult {
 	tool, exists := r.tools[call.Name]
 	if !exists {
-		errMsg := fmt.Sprintf("Error: 系统中不存在名为 '%s' 的工具。", call.Name)
+		errMsg := fmt.Sprintf("Error: 系统中不存在名为 '%s' 的技能。", call.Name)
 		return schema.ToolResult{
 			ToolCallID: call.ID,
 			Output:     errMsg,

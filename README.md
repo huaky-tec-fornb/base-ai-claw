@@ -8,12 +8,14 @@ A minimal AI coding agent that runs in your terminal. It reads, writes, edits fi
 
 ## Features / 功能
 
-- **Terminal CLI** — interactive prompt loop, no network exposure
+- **Terminal CLI** — readline-powered prompt with history, arrow keys, backspace
+- **Progress spinner** — braille animation during thinking and tool execution, no verbose noise
 - **4 built-in tools** — `read_file`, `write_file`, `edit_file` (fuzzy match), `bash`
 - **DeepSeek API** — OpenAI-compatible, with reasoning chain support
-- **Safe sandbox** — all file operations confined to `工作空间/` under the working directory
+- **Safe sandbox** — all file operations confined to `工作空间/` under the binary directory
 - **30s command timeout** — prevents runaway processes
-- **Minimal dependencies** — only `go-openai` beyond the standard library
+- **Minimal dependencies** — only `go-openai` + `liner` (readline) beyond the standard library
+- **macOS double-click launch** — `.command` launcher opens Terminal automatically
 
 ---
 
@@ -45,7 +47,7 @@ go build -o build/claw ./cmd/claw/
 # macOS: double-click claw.command / 双击 claw.command
 ```
 
-Type `/quit` or `/exit` to leave.
+Type `/quit` or `/exit` to leave. Ctrl+C also exits.
 
 ---
 
@@ -55,7 +57,7 @@ Type `/quit` or `/exit` to leave.
 base-ai-claw/
 ├── cmd/claw/main.go              # Entry point / 入口
 ├── internal/
-│   ├── cli/reporter.go           # CLI interaction loop / 终端交互循环
+│   ├── cli/reporter.go           # CLI loop + spinner + readline
 │   ├── config/config.go          # JSON config loader / 配置加载
 │   ├── engine/
 │   │   ├── loop.go               # Agent main loop / Agent 主循环
@@ -82,12 +84,12 @@ base-ai-claw/
 ## Architecture / 架构
 
 ```
-User Input (stdin)
+User Input (readline: arrow keys, history, backspace)
     │
     ▼
 ┌──────────────────────────┐
-│  CLI Reporter            │  Prints thinking/tool/message events
-│  (internal/cli)          │
+│  CLI Reporter            │  Spinner animation during work
+│  (internal/cli)          │  Only shows final model response
 └──────────┬───────────────┘
            │
            ▼
@@ -106,12 +108,13 @@ User Input (stdin)
 
 ## How It Works / 工作原理
 
-1. You type a prompt / 输入指令
-2. The engine sends it to DeepSeek with available tool definitions / 引擎将指令和工具列表发给模型
-3. The model decides which tools to call (in parallel) / 模型决定调用哪些工具（可并行）
-4. Tools execute locally, results go back to the model / 工具本地执行，结果返回模型
-5. Loop until the model responds with text only / 循环直到模型输出纯文本回复
-6. The CLI reporter prints every step in real-time / 终端实时打印每一步
+1. You type a prompt at `> ` (with full readline support)
+2. A spinner starts immediately — no verbose tool call noise
+3. The engine sends your prompt to DeepSeek with available tool definitions
+4. The model decides which tools to call (in parallel)
+5. Tools execute locally in `工作空间/`, results go back to the model
+6. Loop until the model responds with text only
+7. Final response is displayed, spinner cleared, ready for next prompt
 
 ## Requirements / 依赖
 

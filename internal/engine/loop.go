@@ -6,7 +6,6 @@ import (
 	"base-ai-claw/internal/tools"
 	"context"
 	"fmt"
-	"log"
 	"sync"
 )
 
@@ -31,7 +30,7 @@ func NewAgentEngine(p provider.LLMProvider, r tools.Registry, workDir string, en
 
 // Run 方法新增了 Reporter 参数
 func (e *AgentEngine) Run(ctx context.Context, userPrompt string, reporter Reporter) error {
-	log.Printf("[Engine] 引擎启动，锁定工作区: %s\n", e.WorkDir)
+	//log.Printf("[Engine] 引擎启动，锁定权限工作区: %s\n", e.WorkDir)
 
 	contextHistory := []schema.Message{
 		{Role: schema.RoleSystem, Content: "You are shows, an all-around personal assistant."},

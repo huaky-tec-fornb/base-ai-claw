@@ -1,55 +1,119 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"log"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"base-ai-claw/internal/engine"
+
+	"github.com/peterh/liner"
 )
 
-type CLIReporter struct{}
+var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
+type spinner struct {
+	quit   chan struct{}
+	done   chan struct{}
+	msg    string
+	mu     sync.Mutex
+	active bool
+}
+
+func (s *spinner) start(msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.msg = msg
+	if s.active {
+		return
+	}
+	s.active = true
+	s.quit = make(chan struct{})
+	s.done = make(chan struct{})
+
+	go func() {
+		i := 0
+		for {
+			select {
+			case <-s.quit:
+				fmt.Print("\r\033[K")
+				os.Stdout.Sync()
+				close(s.done)
+				return
+			default:
+				s.mu.Lock()
+				m := s.msg
+				s.mu.Unlock()
+				fmt.Printf("\r%s %s", spinnerFrames[i], m)
+				os.Stdout.Sync()
+				i = (i + 1) % len(spinnerFrames)
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+	}()
+}
+
+func (s *spinner) halt() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.active {
+		return
+	}
+	s.active = false
+	close(s.quit)
+	<-s.done
+}
+
+type CLIReporter struct {
+	spin spinner
+}
 
 var _ engine.Reporter = (*CLIReporter)(nil)
 
 func (r *CLIReporter) OnThinking(ctx context.Context) {
-	fmt.Print("\n[Thinking] 模型正在慢思考...\n\n")
+	r.spin.start("正在思考...")
 }
 
 func (r *CLIReporter) OnToolCall(ctx context.Context, toolName string, args string) {
-	fmt.Printf("\n--- 工具调用: %s ---\n参数: %s\n", toolName, args)
+	r.spin.start(fmt.Sprintf("正在执行: %s", toolName))
 }
 
 func (r *CLIReporter) OnToolResult(ctx context.Context, toolName string, result string, isError bool) {
-	if isError {
-		fmt.Printf("[错误] %s: %s\n", toolName, result)
-	} else {
-		fmt.Printf("[完成] %s: %s\n", toolName, result)
-	}
+	// 静默
 }
 
 func (r *CLIReporter) OnMessage(ctx context.Context, content string) {
-	fmt.Printf("\n%s\n", content)
+	r.spin.halt()
+	fmt.Print(content)
+	fmt.Println()
 }
 
 func RunCLI(eng *engine.AgentEngine) {
 	reporter := &CLIReporter{}
-	scanner := bufio.NewScanner(os.Stdin)
+	line := liner.NewLiner()
+	defer line.Close()
+	line.SetCtrlCAborts(true)
 
-	fmt.Println("🚀 go-tiny-claw CLI 模式已启动，输入 /quit 退出")
 	fmt.Println("工作区:", eng.WorkDir)
+	fmt.Println("Shows CLI 已启动，输入 /quit 退出")
 	fmt.Println()
 
 	for {
-		fmt.Print("> ")
-		if !scanner.Scan() {
+		input, err := line.Prompt("> ")
+		if err != nil {
+			if err == liner.ErrPromptAborted {
+				fmt.Println("再见！")
+				return
+			}
 			break
 		}
 
-		input := strings.TrimSpace(scanner.Text())
+		input = strings.TrimSpace(input)
 		if input == "" {
 			continue
 		}
@@ -58,11 +122,13 @@ func RunCLI(eng *engine.AgentEngine) {
 			return
 		}
 
-		err := eng.Run(context.Background(), input, reporter)
+		line.AppendHistory(input)
+		reporter.spin.start("正在处理...")
+		err = eng.Run(context.Background(), input, reporter)
+		reporter.spin.halt()
 		if err != nil {
-			log.Printf("Agent 运行错误: %v\n", err)
+			log.Printf("运行错误: %v\n", err)
 		}
-
 		fmt.Println()
 	}
 }
