@@ -1,0 +1,5 @@
+.DS_Store
+config.json
+claw
+build/claw
+build/config.json

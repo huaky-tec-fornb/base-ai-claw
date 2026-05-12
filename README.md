@@ -1,18 +1,123 @@
-go-tiny-claw/
-├── cmd/
-│   └── claw/
-│       └── main.go          # 【修改】接入真实的 Registry 和 read_file 工具
+# go-tiny-claw
+
+A minimal AI coding agent that runs in your terminal. It reads, writes, edits files, and executes shell commands — all driven by a large language model.
+
+一个极简的 AI 编程助手，在终端中运行。可以读取、写入、编辑文件，执行 shell 命令，全部由大模型驱动。
+
+---
+
+## Features / 功能
+
+- **Terminal CLI** — interactive prompt loop, no network exposure
+- **4 built-in tools** — `read_file`, `write_file`, `edit_file` (fuzzy match), `bash`
+- **DeepSeek API** — OpenAI-compatible, with reasoning chain support
+- **Safe sandbox** — all file operations confined to `工作空间/` under the working directory
+- **30s command timeout** — prevents runaway processes
+- **Minimal dependencies** — only `go-openai` beyond the standard library
+
+---
+
+## Quick Start / 快速开始
+
+### 1. Configuration / 配置
+
+Edit `config.json` and set your API key:
+
+```json
+{
+    "deepseek_api": "sk-your-api-key",
+    "model": "deepseek-v4-pro"
+}
+```
+
+### 2. Build / 编译
+
+```bash
+go build -o build/claw ./cmd/claw/
+```
+
+### 3. Run / 运行
+
+```bash
+# Terminal / 终端
+./build/claw
+
+# macOS: double-click claw.command / 双击 claw.command
+```
+
+Type `/quit` or `/exit` to leave.
+
+---
+
+## Project Structure / 项目结构
+
+```
+base-ai-claw/
+├── cmd/claw/main.go              # Entry point / 入口
 ├── internal/
-│   ├── engine/              # 【核心引擎层】
-│   │   └── loop.go          # 本讲核心：Main Loop 逻辑
-│   ├── provider/            # 【模型适配层】
-│   │   └── interface.go     # LLM Provider 接口定义
-│   ├── schema/              # 【公共数据结构】
-│   │   └── message.go       # 统一的消息与工具调用类型定义
-│   └── tools/               # 【工具与执行层】
-│       ├── registry.go      # 工具注册与分发接口
-│       ├── read_file.go     # 【新增】真实的 read_file 工具实现
-│       ├── write_file.go    # 【新增】写入文件工具
-│       └── bash.go          # 【新增】执行命令工具：YOLO 哲学的核心
+│   ├── cli/reporter.go           # CLI interaction loop / 终端交互循环
+│   ├── config/config.go          # JSON config loader / 配置加载
+│   ├── engine/
+│   │   ├── loop.go               # Agent main loop / Agent 主循环
+│   │   └── reporter.go           # Reporter interface / 报告器接口
+│   ├── provider/
+│   │   ├── interface.go          # LLM provider interface / 模型接口
+│   │   └── openai.go             # DeepSeek adapter / DeepSeek 适配
+│   ├── schema/message.go         # Message & tool types / 消息与工具类型
+│   └── tools/
+│       ├── registry.go           # Tool registry / 工具注册中心
+│       ├── read_file.go          # Read file / 读文件
+│       ├── write_file.go         # Write file / 写文件
+│       ├── edit_file.go          # Fuzzy string replace / 模糊匹配替换
+│       └── bash.go               # Shell command execution / 命令执行
+├── build/
+│   ├── claw                      # Compiled binary / 编译产物
+│   ├── claw.command              # macOS launcher / macOS 启动脚本
+│   └── config.json               # Runtime config / 运行时配置
+├── config.json                   # Dev config / 开发时配置
 ├── go.mod
-└── README.md
+└── .gitignore
+```
+
+## Architecture / 架构
+
+```
+User Input (stdin)
+    │
+    ▼
+┌──────────────────────────┐
+│  CLI Reporter            │  Prints thinking/tool/message events
+│  (internal/cli)          │
+└──────────┬───────────────┘
+           │
+           ▼
+┌──────────────────────────┐
+│  Agent Engine            │  Loop: Think → Act → Execute → Repeat
+│  (internal/engine)       │  Until no more tool calls
+└──────────┬───────────────┘
+           │
+     ┌─────┴─────┐
+     ▼           ▼
+┌─────────┐ ┌──────────┐
+│ DeepSeek│ │  Tools   │  read_file / write_file
+│  (API)  │ │ Registry │  edit_file / bash
+└─────────┘ └──────────┘
+```
+
+## How It Works / 工作原理
+
+1. You type a prompt / 输入指令
+2. The engine sends it to DeepSeek with available tool definitions / 引擎将指令和工具列表发给模型
+3. The model decides which tools to call (in parallel) / 模型决定调用哪些工具（可并行）
+4. Tools execute locally, results go back to the model / 工具本地执行，结果返回模型
+5. Loop until the model responds with text only / 循环直到模型输出纯文本回复
+6. The CLI reporter prints every step in real-time / 终端实时打印每一步
+
+## Requirements / 依赖
+
+- Go 1.26+
+- DeepSeek API key
+
+## License
+
+MIT

@@ -5,28 +5,22 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 
 	"github.com/sashabaranov/go-openai"
 )
-	
+
 type OpenAIProvider struct {
 	client *openai.Client
 	model  string
 }
 
 // NewZhipuOpenAIProvider 基于 sashabaranov/go-openai 对接 DeepSeek
-func NewZhipuOpenAIProvider(model string) *OpenAIProvider {
-	apiKey := os.Getenv("DEEP-SEEK-API")
-	if apiKey == "" {
-		panic("请设置环境变量 DEEP-SEEK-API")
-	}
-
-	config := openai.DefaultConfig(apiKey)
-	config.BaseURL = "https://api.deepseek.com"
+func NewZhipuOpenAIProvider(apiKey, model string) *OpenAIProvider {
+	cfg := openai.DefaultConfig(apiKey)
+	cfg.BaseURL = "https://api.deepseek.com"
 
 	return &OpenAIProvider{
-		client: openai.NewClientWithConfig(config),
+		client: openai.NewClientWithConfig(cfg),
 		model:  model,
 	}
 }
@@ -101,8 +95,9 @@ func (p *OpenAIProvider) Generate(ctx context.Context, msgs []schema.Message, av
 
 	// 3. 构建请求
 	req := openai.ChatCompletionRequest{
-		Model:    p.model,
-		Messages: openaiMsgs,
+		Model:           p.model,
+		Messages:        openaiMsgs,
+		ReasoningEffort: "max",
 	}
 	if len(openaiTools) > 0 {
 		req.Tools = openaiTools
