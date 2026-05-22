@@ -33,6 +33,11 @@ func main() {
 	workDir := filepath.Join(baseDir, "workspace")
 	os.MkdirAll(workDir, 0755)
 
+	// 初始化 .claw 目录结构
+	clawDir := filepath.Join(workDir, ".claw")
+	os.MkdirAll(filepath.Join(clawDir, "skills"), 0755)
+	os.MkdirAll(filepath.Join(clawDir, "skills-encrypted"), 0755)
+
 	llmProvider := provider.NewDeepSeekProvider(cfg.DeepSeekAPI, cfg.Model)
 	registry := tools.NewRegistry()
 
