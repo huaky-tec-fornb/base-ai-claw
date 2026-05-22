@@ -112,10 +112,6 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 	}
 	defer rl.Close()
 
-	// 终端开启 bracketed paste，配合 readline 原生粘贴处理
-	fmt.Print("\x1b[?2004h")
-	defer fmt.Print("\x1b[?2004l")
-
 	sess := ctxpkg.GlobalSessionMgr.GetOrCreate("cli", workDir)
 
 	fmt.Println("      _____________  _______  __.    ____.      _________.__                         \n     /   _____/\\   \\/  /    |/ _|   |    |     /   _____/|  |__   ______  _  ________\n     \\_____  \\  \\     /|      <     |    |     \\_____  \\ |  |  \\ /  _ \\ \\/ \\/ /  ___/\n     /        \\ /     \\|    |  \\/\\__|    |     /        \\|   Y  (  <_> )     /\\___ \\ \n    /_______  //___/\\  \\____|__ \\________|    /_______  /|___|  /\\____/ \\/\\_//____  >\n            \\/       \\_/       \\/                     \\/      \\/                  \\/ ")
@@ -150,6 +146,24 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 		if input == "/quit" || input == "/exit" {
 			fmt.Println("再见！")
 			return
+		}
+		if input == "/paste" {
+			fmt.Println("(多行粘贴模式，直接粘贴内容，完成后输入 . 回车结束)")
+			var pasteLines []string
+			for {
+				line, err := rl.Readline()
+				if err != nil {
+					break
+				}
+				if line == "." {
+					break
+				}
+				pasteLines = append(pasteLines, line)
+			}
+			input = strings.Join(pasteLines, "\n")
+			if input == "" {
+				continue
+			}
 		}
 
 		rl.SaveHistory(input)
