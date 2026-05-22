@@ -2,10 +2,7 @@ module base-ai-claw
 
 go 1.26
 
-require (
-	github.com/peterh/liner v1.2.2
-	github.com/sashabaranov/go-openai v1.41.2
-)
+require github.com/peterh/liner v1.2.2
 
 require (
 	github.com/mattn/go-runewidth v0.0.3 // indirect

@@ -7,8 +7,10 @@ import (
 )
 
 type Config struct {
-	DeepSeekAPI string `json:"deepseek_api"`
-	Model       string `json:"model"`
+	DeepSeekAPI      string `json:"deepseek_api"`
+	Model            string `json:"model"`
+	SkillKey         string `json:"skill_key"`          // base64 编码的 AES-256 密钥，为空则跳过加密技能
+	MaxContextTokens int    `json:"max_context_tokens"` // 模型最大上下文窗口，0 则使用默认值 (131072)
 }
 
 func Load(path string) (*Config, error) {

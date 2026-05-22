@@ -9,7 +9,9 @@ import (
 	"sync"
 	"time"
 
+	ctxpkg "base-ai-claw/internal/context"
 	"base-ai-claw/internal/engine"
+	"base-ai-claw/internal/schema"
 
 	"github.com/peterh/liner"
 )
@@ -93,13 +95,16 @@ func (r *CLIReporter) OnMessage(ctx context.Context, content string) {
 	fmt.Println()
 }
 
-func RunCLI(eng *engine.AgentEngine) {
+func RunCLI(eng *engine.AgentEngine, workDir string) {
 	reporter := &CLIReporter{}
 	line := liner.NewLiner()
 	defer line.Close()
 	line.SetCtrlCAborts(true)
 
-	fmt.Println("工作区:", eng.WorkDir)
+	sess := ctxpkg.GlobalSessionMgr.GetOrCreate("cli", workDir)
+
+	fmt.Println("      _____________  _______  __.    ____.      _________.__                         \n     /   _____/\\   \\/  /    |/ _|   |    |     /   _____/|  |__   ______  _  ________\n     \\_____  \\  \\     /|      <     |    |     \\_____  \\ |  |  \\ /  _ \\ \\/ \\/ /  ___/\n     /        \\ /     \\|    |  \\/\\__|    |     /        \\|   Y  (  <_> )     /\\___ \\ \n    /_______  //___/\\  \\____|__ \\________|    /_______  /|___|  /\\____/ \\/\\_//____  >\n            \\/       \\_/       \\/                     \\/      \\/                  \\/ ")
+	fmt.Println("工作区:", workDir)
 	fmt.Println("Shows CLI 已启动，输入 /quit 退出")
 	fmt.Println()
 
@@ -124,7 +129,8 @@ func RunCLI(eng *engine.AgentEngine) {
 
 		line.AppendHistory(input)
 		reporter.spin.start("正在处理...")
-		err = eng.Run(context.Background(), input, reporter)
+		sess.Append(schema.Message{Role: schema.RoleUser, Content: input})
+		err = eng.Run(context.Background(), sess, reporter)
 		reporter.spin.halt()
 		if err != nil {
 			log.Printf("运行错误: %v\n", err)

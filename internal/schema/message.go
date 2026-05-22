@@ -42,6 +42,13 @@ type ToolResult struct {
 	IsError    bool   `json:"is_error"` // 标记是否失败，供后续的驾驭工程进行错误自愈
 }
 
+// TokenUsage 记录每次 API 调用的真实 Token 消耗
+type TokenUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
+}
+
 // ToolDefinition 描述了一个大模型可以调用的工具元信息 (供模型理解工具有什么用)
 type ToolDefinition struct {
 	Name        string      `json:"name"`

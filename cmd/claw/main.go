@@ -6,6 +6,7 @@ import (
 	"base-ai-claw/internal/engine"
 	"base-ai-claw/internal/provider"
 	"base-ai-claw/internal/tools"
+	"encoding/base64"
 	"log"
 	"os"
 	"path/filepath"
@@ -29,17 +30,29 @@ func main() {
 		}
 	}
 
-	workDir := filepath.Join(baseDir, "工作空间")
+	workDir := filepath.Join(baseDir, "workspace")
 	os.MkdirAll(workDir, 0755)
 
-	llmProvider := provider.NewZhipuOpenAIProvider(cfg.DeepSeekAPI, cfg.Model)
+	llmProvider := provider.NewDeepSeekProvider(cfg.DeepSeekAPI, cfg.Model)
 	registry := tools.NewRegistry()
+
+	bgManager := tools.NewBackgroundManager(filepath.Join(workDir, ".claw", "background"))
+	defer bgManager.KillAll()
 
 	registry.Register(tools.NewReadFileTool(workDir))
 	registry.Register(tools.NewWriteFileTool(workDir))
-	registry.Register(tools.NewBashTool(workDir))
+	registry.Register(tools.NewBashTool(workDir, bgManager))
 	registry.Register(tools.NewEditFileTool(workDir))
 
-	eng := engine.NewAgentEngine(llmProvider, registry, workDir, false)
-	cli.RunCLI(eng)
+	var skillKeyBytes []byte
+	if cfg.SkillKey != "" {
+		skillKeyBytes, err = base64.StdEncoding.DecodeString(cfg.SkillKey)
+		if err != nil {
+			log.Printf("警告: skill_key base64 解码失败，加密技能将被跳过: %v", err)
+			skillKeyBytes = nil
+		}
+	}
+
+	eng := engine.NewAgentEngine(llmProvider, registry, false, false, skillKeyBytes, cfg.MaxContextTokens)
+	cli.RunCLI(eng, workDir)
 }

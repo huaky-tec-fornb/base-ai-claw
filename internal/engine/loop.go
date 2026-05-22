@@ -1,82 +1,118 @@
 package engine
 
 import (
+	"context"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+
+	ctxpkg "base-ai-claw/internal/context"
 	"base-ai-claw/internal/provider"
 	"base-ai-claw/internal/schema"
 	"base-ai-claw/internal/tools"
-	"context"
-	"fmt"
-	"sync"
 )
 
-// AgentEngine 是微型 OS 的核心驱动
-type AgentEngine struct {
-	provider provider.LLMProvider
-	registry tools.Registry
+// DefaultModelMaxTokens 默认模型最大上下文窗口
+const DefaultModelMaxTokens = 1_000_000 // DeepSeek V4 Pro = 1M
 
-	// WorkDir (工作区): 借鉴 OpenClaw 的理念，Agent 必须有一个明确的物理边界
-	WorkDir        string
-	EnableThinking bool // 【新增】慢思考模式开关
+// SafetyMargin 安全系数：仅使用模型窗口的 80%，为 completion 和 tool call 留空间
+const SafetyMargin = 0.8
+
+type AgentEngine struct {
+	provider       provider.LLMProvider
+	registry       tools.Registry
+	EnableThinking bool
+	PlanMode       bool
+	skillKey       []byte // AES-256 密钥，用于解密加密技能
+	modelMaxTokens int    // 模型最大上下文窗口
+	compactor      *ctxpkg.Compactor
+	recovery       *ctxpkg.RecoveryManager
 }
 
-func NewAgentEngine(p provider.LLMProvider, r tools.Registry, workDir string, enableThinking bool) *AgentEngine {
+func NewAgentEngine(p provider.LLMProvider, r tools.Registry, enableThinking bool, planMode bool, skillKey []byte, modelMaxTokens int) *AgentEngine {
+	if modelMaxTokens <= 0 {
+		modelMaxTokens = DefaultModelMaxTokens
+	}
 	return &AgentEngine{
 		provider:       p,
 		registry:       r,
-		WorkDir:        workDir,
 		EnableThinking: enableThinking,
+		PlanMode:       planMode,
+		skillKey:       skillKey,
+		modelMaxTokens: modelMaxTokens,
+		compactor:      ctxpkg.NewCompactor(6),
+		recovery:       ctxpkg.NewRecoveryManager(),
 	}
 }
 
-// Run 方法新增了 Reporter 参数
-func (e *AgentEngine) Run(ctx context.Context, userPrompt string, reporter Reporter) error {
-	//log.Printf("[Engine] 引擎启动，锁定权限工作区: %s\n", e.WorkDir)
+func (e *AgentEngine) Run(ctx context.Context, session *ctxpkg.Session, reporter Reporter) error {
+	log.Printf("[Engine] 唤醒会话 [%s]，锁定工作区: %s (PlanMode: %v)\n", session.ID, session.WorkDir, e.PlanMode)
 
-	contextHistory := []schema.Message{
-		{Role: schema.RoleSystem, Content: "You are shows, an all-around personal assistant."},
-		{Role: schema.RoleUser, Content: userPrompt},
-	}
-
-	turnCount := 0
+	composer := ctxpkg.NewPromptComposer(session.WorkDir, e.PlanMode, e.skillKey)
+	systemMsg := composer.Build()
 
 	for {
-		turnCount++
 		availableTools := e.registry.GetAvailableTools()
+
+		// —— 双维度工作记忆提取：最近 20 条，最多 50000 字符 ——
+		workingMemory := session.GetWorkingMemory(20, 50000)
+
+		var contextHistory []schema.Message
+		contextHistory = append(contextHistory, systemMsg)
+		contextHistory = append(contextHistory, workingMemory...)
+
+		// —— 自适应压缩：基于真实 Token 消耗计算剩余预算 ——
+		remainingBudget := int(float64(e.modelMaxTokens)*SafetyMargin) - session.TotalPromptTokens
+		if remainingBudget < 0 {
+			remainingBudget = 0
+		}
+		compactedContext := e.compactor.Compact(contextHistory, remainingBudget)
+
+		var currentTurnThinkingContent string
 
 		// ================= Phase 1: Thinking =================
 		if e.EnableThinking {
 			if reporter != nil {
-				// 【触发 Reporter】: 开始慢思考
 				reporter.OnThinking(ctx)
 			}
 
-			thinkResp, err := e.provider.Generate(ctx, contextHistory, nil)
+			thinkResp, thinkUsage, err := e.provider.Generate(ctx, compactedContext, nil)
 			if err != nil {
-				return fmt.Errorf("Thinking 生成失败: %w", err)
+				return fmt.Errorf("Thinking 阶段失败: %w", err)
 			}
+			e.accumulateUsage(session, thinkUsage)
+
 			if thinkResp.Content != "" {
-				contextHistory = append(contextHistory, *thinkResp)
+				currentTurnThinkingContent = thinkResp.Content
+				compactedContext = append(compactedContext, *thinkResp)
 			}
 		}
 
 		// ================= Phase 2: Action =================
-		actionResp, err := e.provider.Generate(ctx, contextHistory, availableTools)
+		actionResp, actionUsage, err := e.provider.Generate(ctx, compactedContext, availableTools)
 		if err != nil {
-			return fmt.Errorf("Action 生成失败: %w", err)
+			return fmt.Errorf("Action 阶段失败: %w", err)
 		}
+		e.accumulateUsage(session, actionUsage)
 
-		contextHistory = append(contextHistory, *actionResp)
+		finalAssistantMsg := schema.Message{
+			Role:             schema.RoleAssistant,
+			Content:          strings.TrimSpace(currentTurnThinkingContent + "\n" + actionResp.Content),
+			ReasoningContent: actionResp.ReasoningContent,
+			ToolCalls:        actionResp.ToolCalls,
+		}
+		session.Append(finalAssistantMsg)
 
 		if actionResp.Content != "" && reporter != nil {
-			// 【触发 Reporter】: 输出阶段性总结或最终回复
 			reporter.OnMessage(ctx, actionResp.Content)
 		}
 
-		// ================= 执行退出与并发控制 =================
 		if len(actionResp.ToolCalls) == 0 {
 			break
 		}
 
+		// ================= 执行工具并注入自愈模板 =================
 		observationMsgs := make([]schema.Message, len(actionResp.ToolCalls))
 		var wg sync.WaitGroup
 
@@ -87,37 +123,48 @@ func (e *AgentEngine) Run(ctx context.Context, userPrompt string, reporter Repor
 				defer wg.Done()
 
 				if reporter != nil {
-					// 【触发 Reporter】: 报告即将在底层执行的工具
 					reporter.OnToolCall(ctx, call.Name, string(call.Arguments))
 				}
 
 				result := e.registry.Execute(ctx, call)
 
+				finalOutput := result.Output
+				if result.IsError {
+					finalOutput = e.recovery.AnalyzeAndInject(call.Name, result.Output)
+					log.Printf("  -> [Go-%d] ❌ 注入救援指南: %s\n", idx, finalOutput)
+				} else {
+					log.Printf("  -> [Go-%d] ✅ 工具执行成功 (返回 %d 字节)\n", idx, len(result.Output))
+				}
+
 				if reporter != nil {
-					// 为了防止大文件读取导致飞书消息过长被截断，我们仅汇报工具执行状态
-					// 注意：传递给大模型的 observationMsgs 依然是完整数据，只是人类看到的 Reporter 是缩略版
-					displayOutput := result.Output
+					displayOutput := finalOutput
 					if len(displayOutput) > 200 {
 						displayOutput = displayOutput[:200] + "... (已截断)"
 					}
-					// 【触发 Reporter】: 汇报工具物理执行的结果
 					reporter.OnToolResult(ctx, call.Name, displayOutput, result.IsError)
 				}
 
 				observationMsgs[idx] = schema.Message{
 					Role:       schema.RoleTool,
-					Content:    result.Output,
+					Content:    finalOutput,
 					ToolCallID: call.ID,
 				}
 			}(i, toolCall)
 		}
 
 		wg.Wait()
-
-		for _, obs := range observationMsgs {
-			contextHistory = append(contextHistory, obs)
-		}
+		session.Append(observationMsgs...)
 	}
 
 	return nil
+}
+
+// accumulateUsage 将 API 返回的真实 Token 消耗累加到 Session
+func (e *AgentEngine) accumulateUsage(session *ctxpkg.Session, usage *schema.TokenUsage) {
+	if usage == nil {
+		return
+	}
+	session.TotalPromptTokens += usage.PromptTokens
+	session.TotalCompTokens += usage.CompletionTokens
+	session.LastPromptTokens = usage.PromptTokens
 }
