@@ -165,9 +165,8 @@ func (r *rawReader) Close() {
 }
 
 func (r *rawReader) ReadLine() (string, error) {
-	var chars []rune // 当前行内容（rune 数组，支持 UTF-8）
-	pos := 0         // 光标在 chars 中的位置
-	pasting := false
+	var chars []rune
+	pos := 0 // 光标在 chars 中的位置 (rune index)
 
 	for {
 		b, err := r.stdin.ReadByte()
@@ -183,22 +182,28 @@ func (r *rawReader) ReadLine() (string, error) {
 			seq := r.readESC()
 			switch {
 			case seq == "[200~": // paste start
-				pasting = true
-			case seq == "[201~": // paste end
-				pasting = false
-			case seq == "[D" || seq == "[C" || seq == "[B" || seq == "[A":
-				r.handleArrow(seq, &chars, &pos)
+				r.readPasteContent(&chars, &pos)
+			case seq == "[D": // Left
+				if pos > 0 {
+					pos--
+					cursorToDisplayCol(chars, pos)
+				}
+			case seq == "[C": // Right
+				if pos < len(chars) {
+					pos++
+					cursorToDisplayCol(chars, pos)
+				}
 			case seq == "[H": // Home
-				moveCursor(-pos)
 				pos = 0
+				fmt.Print("\r")
 			case seq == "[F" || seq == "OF": // End
-				dist := len(chars) - pos
-				moveCursor(dist)
 				pos = len(chars)
+				fmt.Print("\r")
+				fmt.Print(string(chars))
 			case seq == "[3~": // Delete
 				if pos < len(chars) {
 					chars = append(chars[:pos], chars[pos+1:]...)
-					redraw(chars, pos)
+					r.redrawLine(chars, pos)
 				}
 			}
 			continue
@@ -217,32 +222,28 @@ func (r *rawReader) ReadLine() (string, error) {
 
 		// Ctrl+A: 跳到行首
 		if b == 1 {
-			moveCursor(-pos)
 			pos = 0
+			fmt.Print("\r")
 			continue
 		}
 
 		// Ctrl+E: 跳到行尾
 		if b == 5 {
-			dist := len(chars) - pos
-			moveCursor(dist)
 			pos = len(chars)
+			fmt.Print("\r")
+			fmt.Print(string(chars))
 			continue
 		}
 
 		// Ctrl+K: 删除到行尾
 		if b == 11 {
 			chars = chars[:pos]
-			redraw(chars, pos)
+			r.redrawLine(chars, pos)
 			continue
 		}
 
 		// Enter
-		if b == '\r' && !pasting {
-			fmt.Print("\r\n")
-			break
-		}
-		if b == '\n' && !pasting {
+		if b == '\r' || b == '\n' {
 			fmt.Print("\r\n")
 			break
 		}
@@ -252,27 +253,14 @@ func (r *rawReader) ReadLine() (string, error) {
 			if pos > 0 {
 				chars = append(chars[:pos-1], chars[pos:]...)
 				pos--
-				redraw(chars, pos)
+				r.redrawLine(chars, pos)
 			}
 			continue
 		}
 
 		// Tab
 		if b == '\t' {
-			r.insertChar(&chars, &pos, '\t')
-			continue
-		}
-
-		// 粘贴模式下的换行：字面量保留
-		if (b == '\r' || b == '\n') && pasting {
-			if b == '\r' {
-				next, _ := r.stdin.Peek(1)
-				if len(next) > 0 && next[0] == '\n' {
-					r.stdin.ReadByte()
-				}
-			}
-			r.insertChar(&chars, &pos, '\n')
-			fmt.Print("\r\n")
+			r.insertAt(&chars, &pos, '\t')
 			continue
 		}
 
@@ -281,9 +269,9 @@ func (r *rawReader) ReadLine() (string, error) {
 			continue
 		}
 
-		// UTF-8 编码的可打印字符：累积到完整 rune
+		// UTF-8 累积
 		runeBytes := []byte{b}
-		if b >= 0xc0 { // 多字节 UTF-8 起始字节
+		if b >= 0xc0 {
 			more := utf8BytesFromLead(b) - 1
 			for i := 0; i < more; i++ {
 				nb, err := r.stdin.ReadByte()
@@ -294,10 +282,59 @@ func (r *rawReader) ReadLine() (string, error) {
 			}
 		}
 		ru := decodeRune(runeBytes)
-		r.insertChar(&chars, &pos, ru)
+		r.insertAt(&chars, &pos, ru)
 	}
 
 	return string(chars), nil
+}
+
+// readPasteContent 在 paste 模式下读取，直到 \x1b[201~。内容原样保留。
+func (r *rawReader) readPasteContent(chars *[]rune, pos *int) {
+	buf := make([]byte, 0, 4096)
+	for {
+		b, err := r.stdin.ReadByte()
+		if err != nil {
+			break
+		}
+		if b == 0x1b {
+			// 尝试匹配 paste end: \x1b[201~
+			if r.matchExact("[201~") {
+				break
+			}
+			// 不是 end 标记，0x1b 当普通字符保留，继续读取后续
+			buf = append(buf, 0x1b)
+			continue
+		}
+		// \r\n → \n
+		if b == '\r' {
+			next, _ := r.stdin.Peek(1)
+			if len(next) > 0 && next[0] == '\n' {
+				r.stdin.ReadByte()
+			}
+			b = '\n'
+		}
+		buf = append(buf, b)
+	}
+
+	str := string(buf)
+	for _, ru := range str {
+		*chars = append((*chars)[:*pos], append([]rune{ru}, (*chars)[*pos:]...)...)
+		*pos++
+	}
+	r.redrawLine(*chars, *pos)
+}
+
+// matchExact Peek 检查后续字节是否精确匹配，匹配则消费并返回 true。
+func (r *rawReader) matchExact(expected string) bool {
+	peeked, err := r.stdin.Peek(len(expected))
+	if err != nil || len(peeked) < len(expected) {
+		return false
+	}
+	if string(peeked) != expected {
+		return false
+	}
+	r.stdin.Discard(len(expected))
+	return true
 }
 
 // readESC 读取 ESC 序列（不包含开头的 0x1b）
@@ -307,7 +344,6 @@ func (r *rawReader) readESC() string {
 		return ""
 	}
 	if second == 'O' {
-		// ESC O 序列（如 Fn 键）
 		third, _ := r.stdin.ReadByte()
 		return string([]byte{'O', third})
 	}
@@ -328,51 +364,67 @@ func (r *rawReader) readESC() string {
 	}
 }
 
-func (r *rawReader) handleArrow(seq string, chars *[]rune, pos *int) {
-	switch seq {
-	case "[D": // Left
-		if *pos > 0 {
-			*pos--
-			moveCursor(-1)
-		}
-	case "[C": // Right
-		if *pos < len(*chars) {
-			*pos++
-			moveCursor(1)
-		}
-	}
-}
-
-func (r *rawReader) insertChar(chars *[]rune, pos *int, ru rune) {
-	// 在光标位置插入
+func (r *rawReader) insertAt(chars *[]rune, pos *int, ru rune) {
 	if *pos == len(*chars) {
 		*chars = append(*chars, ru)
 	} else {
 		*chars = append((*chars)[:*pos], append([]rune{ru}, (*chars)[*pos:]...)...)
 	}
 	*pos++
-	redraw(*chars, *pos)
+	r.redrawLine(*chars, *pos)
 }
 
-// —— 终端渲染辅助 ——
+// —— 终端渲染（按显示列宽计算） ——
 
-func moveCursor(delta int) {
-	if delta < 0 {
-		fmt.Printf("\033[%dD", -delta)
-	} else if delta > 0 {
-		fmt.Printf("\033[%dC", delta)
+func cursorToDisplayCol(chars []rune, pos int) {
+	// 从行首重新定位：先回到行首，再向右移动 pos 个 rune 的显示宽度
+	fmt.Print("\r")
+	pre := chars[:pos]
+	col := displayWidth(pre)
+	if col > 0 {
+		fmt.Printf("\033[%dC", col)
 	}
 }
 
-func redraw(chars []rune, cursorPos int) {
-	// 清行 → 打印内容 → 光标归位
+func (r *rawReader) redrawLine(chars []rune, pos int) {
 	fmt.Print("\r\033[K")
 	fmt.Print(string(chars))
-	// 把光标移到正确位置
-	dist := len(chars) - cursorPos
-	if dist > 0 {
-		fmt.Printf("\033[%dD", dist)
+	cursorToDisplayCol(chars, pos)
+}
+
+// displayWidth 计算 rune 数组的终端显示列宽
+func displayWidth(chars []rune) int {
+	w := 0
+	for _, ru := range chars {
+		w += runeDisplayWidth(ru)
 	}
+	return w
+}
+
+// runeDisplayWidth 计算单个 rune 的显示宽度（CJK/全角=2，其他=1）
+func runeDisplayWidth(ru rune) int {
+	if ru == '\t' {
+		return 4 // tab 按 4 列算
+	}
+	if ru == '\n' {
+		return 0
+	}
+	// CJK 统一表意文字、全角字符、表情符号等
+	if (ru >= 0x1100 && ru <= 0x115f) || // Hangul Jamo
+		(ru >= 0x2e80 && ru <= 0xa4cf) || // CJK Radicals .. Yi
+		(ru >= 0xac00 && ru <= 0xd7a3) || // Hangul Syllables
+		(ru >= 0xf900 && ru <= 0xfaff) || // CJK Compatibility
+		(ru >= 0xfe10 && ru <= 0xfe19) || // Vertical forms
+		(ru >= 0xfe30 && ru <= 0xfe6f) || // CJK Compatibility Forms
+		(ru >= 0xff00 && ru <= 0xff60) || // Fullwidth Forms
+		(ru >= 0xffe0 && ru <= 0xffe6) || // Fullwidth Signs
+		(ru >= 0x1f300 && ru <= 0x1f64f) || // Misc Symbols / Emoticons
+		(ru >= 0x1f680 && ru <= 0x1f6ff) || // Transport Symbols
+		(ru >= 0x20000 && ru <= 0x2fffd) || // CJK Unified Extension
+		(ru >= 0x30000 && ru <= 0x3fffd) { // CJK Unified Extension
+		return 2
+	}
+	return 1
 }
 
 // —— UTF-8 辅助 ——
