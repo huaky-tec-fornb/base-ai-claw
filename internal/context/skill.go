@@ -151,10 +151,31 @@ func (s *SkillLoader) loadMemories(builder *strings.Builder) {
 		if err != nil {
 			continue
 		}
-		summary := extractMemorySummary(string(content))
+		contentStr := string(content)
+
+		// 自动转换：纯文本无 frontmatter → 自动包裹为 frontmatter 格式
+		if !hasFrontmatter(contentStr) {
+			converted := wrapWithFrontmatter(contentStr, filepath.Base(f.path))
+			if err := os.WriteFile(f.path, []byte(converted), 0644); err == nil {
+				contentStr = converted
+				log.Printf("[Memory] 自动转换为 frontmatter 格式: %s\n", f.path)
+			}
+		}
+
+		summary := extractMemorySummary(contentStr)
 		builder.WriteString(fmt.Sprintf("#### %s\n", filepath.Base(f.path)))
 		builder.WriteString(fmt.Sprintf("**摘要**: %s\n\n", summary))
 	}
+}
+
+func hasFrontmatter(content string) bool {
+	return strings.HasPrefix(content, "---\n") || strings.HasPrefix(content, "---\r\n")
+}
+
+func wrapWithFrontmatter(content string, filename string) string {
+	title := strings.TrimSuffix(filename, ".md")
+	summary := extractMemorySummary(content)
+	return fmt.Sprintf("---\nname: %s\ndescription: %s\n---\n\n%s", title, summary, content)
 }
 
 // extractMemorySummary 从记忆文件中提取摘要
