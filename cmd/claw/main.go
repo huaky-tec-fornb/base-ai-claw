@@ -37,6 +37,7 @@ func main() {
 	clawDir := filepath.Join(workDir, "claw")
 	os.MkdirAll(filepath.Join(clawDir, "skills"), 0755)
 	os.MkdirAll(filepath.Join(clawDir, "skills-encrypted"), 0755)
+	os.MkdirAll(filepath.Join(clawDir, "memory"), 0755)
 
 	// 如果 AGENTS.md 不存在，创建默认模板
 	agentsPath := filepath.Join(workDir, "AGENTS.md")

@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -27,42 +28,36 @@ func NewSkillLoader(workDir string, key []byte) *SkillLoader {
 	return &SkillLoader{workDir: workDir, decryptKey: key}
 }
 
-// LoadAll 扫描 claw/skills 目录，解析所有 SKILL.md，并格式化为字符串准备注入 Context
+// LoadAll 扫描 claw/skills 和 claw/memory 目录，格式化为字符串准备注入 Context
 func (s *SkillLoader) LoadAll() string {
-	skillBaseDir := filepath.Join(s.workDir, "claw", "skills")
+	var builder strings.Builder
 
-	// 如果目录不存在，说明当前工作区没有配置技能，静默返回
-	if _, err := os.Stat(skillBaseDir); os.IsNotExist(err) {
-		return ""
+	// —— 明文技能 ——
+	skillBaseDir := filepath.Join(s.workDir, "claw", "skills")
+	if info, err := os.Stat(skillBaseDir); err == nil && info.IsDir() {
+		builder.WriteString("\n### 可用专业技能 (Agent Skills)\n")
+		builder.WriteString("以下是你拥有的标准化外挂技能，请在符合 description 描述的场景下严格遵循其正文指令：\n\n")
+
+		filepath.WalkDir(skillBaseDir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() && d.Name() == "SKILL.md" {
+				content, err := os.ReadFile(path)
+				if err == nil {
+					skill := parseSkillMD(string(content))
+					builder.WriteString(fmt.Sprintf("#### 技能名称: %s\n", skill.Name))
+					builder.WriteString(fmt.Sprintf("**触发条件**: %s\n\n", skill.Description))
+					builder.WriteString("**执行指南**:\n")
+					builder.WriteString(skill.Body)
+					builder.WriteString("\n\n---\n")
+				}
+			}
+			return nil
+		})
 	}
 
-	var skillsBuilder strings.Builder
-	skillsBuilder.WriteString("\n### 可用专业技能 (Agent Skills)\n")
-	skillsBuilder.WriteString("以下是你拥有的标准化外挂技能，请在符合 description 描述的场景下严格遵循其正文指令：\n\n")
-
-	// 遍历查找 SKILL.md
-	err := filepath.WalkDir(skillBaseDir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		// 仅处理名为 SKILL.md 的文件
-		if !d.IsDir() && d.Name() == "SKILL.md" {
-			content, err := os.ReadFile(path)
-			if err == nil {
-				skill := parseSkillMD(string(content))
-
-				// 将解析后的技能按结构注入
-				skillsBuilder.WriteString(fmt.Sprintf("#### 技能名称: %s\n", skill.Name))
-				skillsBuilder.WriteString(fmt.Sprintf("**触发条件**: %s\n\n", skill.Description))
-				skillsBuilder.WriteString("**执行指南**:\n")
-				skillsBuilder.WriteString(skill.Body)
-				skillsBuilder.WriteString("\n\n---\n")
-			}
-		}
-		return nil
-	})
-
-	// 扫描加密技能目录
+	// —— 加密技能 ——
 	encryptedDir := filepath.Join(s.workDir, "claw", "skills-encrypted")
 	if len(s.decryptKey) > 0 {
 		if info, err := os.Stat(encryptedDir); err == nil && info.IsDir() {
@@ -82,22 +77,122 @@ func (s *SkillLoader) LoadAll() string {
 						return nil
 					}
 					skill := parseSkillMD(string(plaintext))
-					skillsBuilder.WriteString(fmt.Sprintf("#### 技能名称: %s\n", skill.Name))
-					skillsBuilder.WriteString(fmt.Sprintf("**触发条件**: %s\n\n", skill.Description))
-					skillsBuilder.WriteString("**执行指南**:\n")
-					skillsBuilder.WriteString(skill.Body)
-					skillsBuilder.WriteString("\n\n---\n")
+					builder.WriteString(fmt.Sprintf("#### 技能名称: %s\n", skill.Name))
+					builder.WriteString(fmt.Sprintf("**触发条件**: %s\n\n", skill.Description))
+					builder.WriteString("**执行指南**:\n")
+					builder.WriteString(skill.Body)
+					builder.WriteString("\n\n---\n")
 				}
 				return nil
 			})
 		}
 	}
 
-	if err != nil || skillsBuilder.Len() < 100 {
+	// —— 记忆 ——
+	s.loadMemories(&builder)
+
+	if builder.Len() == 0 {
 		return ""
 	}
+	return builder.String()
+}
 
-	return skillsBuilder.String()
+// loadMemories 加载 claw/memory/ 下的所有 .md 文件，按修改时间降序取最近 10 条
+func (s *SkillLoader) loadMemories(builder *strings.Builder) {
+	memoryDir := filepath.Join(s.workDir, "claw", "memory")
+	info, err := os.Stat(memoryDir)
+	if err != nil || !info.IsDir() {
+		return
+	}
+
+	entries, err := os.ReadDir(memoryDir)
+	if err != nil {
+		return
+	}
+
+	type memFile struct {
+		path    string
+		modTime int64
+	}
+	var files []memFile
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		files = append(files, memFile{
+			path:    filepath.Join(memoryDir, entry.Name()),
+			modTime: info.ModTime().Unix(),
+		})
+	}
+
+	if len(files) == 0 {
+		return
+	}
+
+	// 按修改时间降序
+	sort.Slice(files, func(i, j int) bool {
+		return files[i].modTime > files[j].modTime
+	})
+
+	// 最多 10 条
+	if len(files) > 10 {
+		files = files[:10]
+	}
+
+	builder.WriteString("\n### 你的持久化记忆 (最近 10 条)\n")
+	builder.WriteString("以下是从过往对话中提取的重要信息，请在做决策时参考：\n\n")
+
+	for _, f := range files {
+		content, err := os.ReadFile(f.path)
+		if err != nil {
+			continue
+		}
+		summary := extractMemorySummary(string(content))
+		builder.WriteString(fmt.Sprintf("#### %s\n", filepath.Base(f.path)))
+		builder.WriteString(fmt.Sprintf("**摘要**: %s\n\n", summary))
+	}
+}
+
+// extractMemorySummary 从记忆文件中提取摘要
+func extractMemorySummary(content string) string {
+	// 有 YAML frontmatter 就用 description
+	if strings.HasPrefix(content, "---\n") || strings.HasPrefix(content, "---\r\n") {
+		parts := strings.SplitN(content, "---", 3)
+		if len(parts) == 3 {
+			lines := strings.Split(parts[1], "\n")
+			for _, line := range lines {
+				line = strings.TrimSpace(line)
+				if strings.HasPrefix(line, "description:") {
+					return strings.TrimSpace(strings.TrimPrefix(line, "description:"))
+				}
+			}
+			// 有 frontmatter 但没 description，取 body 前几行
+			body := strings.TrimSpace(parts[2])
+			return truncateSummary(body, 100)
+		}
+	}
+
+	// 没有 frontmatter：取首行 # 标题，否则取前 100 字符
+	lines := strings.Split(strings.TrimSpace(content), "\n")
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "# ") {
+			return strings.TrimPrefix(trimmed, "# ")
+		}
+	}
+	return truncateSummary(content, 100)
+}
+
+func truncateSummary(text string, maxLen int) string {
+	text = strings.TrimSpace(text)
+	if len(text) <= maxLen {
+		return text
+	}
+	return text[:maxLen] + "..."
 }
 
 // parseSkillMD 极简解析带有 YAML Frontmatter 的 Markdown 内容
