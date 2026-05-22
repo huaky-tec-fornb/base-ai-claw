@@ -3,8 +3,10 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -13,7 +15,7 @@ import (
 	"base-ai-claw/internal/engine"
 	"base-ai-claw/internal/schema"
 
-	"github.com/peterh/liner"
+	"github.com/chzyer/readline"
 )
 
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
@@ -97,9 +99,18 @@ func (r *CLIReporter) OnMessage(ctx context.Context, content string) {
 
 func RunCLI(eng *engine.AgentEngine, workDir string) {
 	reporter := &CLIReporter{}
-	line := liner.NewLiner()
-	defer line.Close()
-	line.SetCtrlCAborts(true)
+
+	rl, err := readline.NewEx(&readline.Config{
+		Prompt:            "\033[32m> \033[0m",
+		HistoryFile:       filepath.Join(workDir, "claw", ".history"),
+		InterruptPrompt:   "^C",
+		EOFPrompt:         "/quit",
+		HistorySearchFold: true,
+	})
+	if err != nil {
+		log.Fatalf("初始化 readline 失败: %v", err)
+	}
+	defer rl.Close()
 
 	sess := ctxpkg.GlobalSessionMgr.GetOrCreate("cli", workDir)
 
@@ -112,9 +123,16 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 	fmt.Println()
 
 	for {
-		input, err := line.Prompt("> ")
+		input, err := rl.Readline()
 		if err != nil {
-			if err == liner.ErrPromptAborted {
+			if err == readline.ErrInterrupt {
+				if len(input) == 0 {
+					fmt.Println("再见！")
+					return
+				}
+				continue
+			}
+			if err == io.EOF {
 				fmt.Println("再见！")
 				return
 			}
@@ -130,7 +148,7 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 			return
 		}
 
-		line.AppendHistory(input)
+		rl.SaveHistory(input)
 		reporter.spin.start("正在处理...")
 		sess.Append(schema.Message{Role: schema.RoleUser, Content: input})
 		err = eng.Run(context.Background(), sess, reporter)
