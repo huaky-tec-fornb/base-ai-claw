@@ -47,7 +47,7 @@ func NewAgentEngine(p provider.LLMProvider, r tools.Registry, enableThinking boo
 }
 
 func (e *AgentEngine) Run(ctx context.Context, session *ctxpkg.Session, reporter Reporter) error {
-	log.Printf("[Engine] 唤醒会话 [%s]，锁定工作区: %s (PlanMode: %v)\n", session.ID, session.WorkDir, e.PlanMode)
+	//log.Printf("[Engine] 唤醒会话 [%s]，锁定工作区: %s (PlanMode: %v)\n", session.ID, session.WorkDir, e.PlanMode)
 
 	composer := ctxpkg.NewPromptComposer(session.WorkDir, e.PlanMode, e.skillKey)
 	systemMsg := composer.Build()
@@ -167,4 +167,10 @@ func (e *AgentEngine) accumulateUsage(session *ctxpkg.Session, usage *schema.Tok
 	session.TotalPromptTokens += usage.PromptTokens
 	session.TotalCompTokens += usage.CompletionTokens
 	session.LastPromptTokens = usage.PromptTokens
+}
+
+// PreLoad 触发技能和记忆的文件扫描，用于启动时预热。
+func (e *AgentEngine) PreLoad(workDir string) {
+	composer := ctxpkg.NewPromptComposer(workDir, e.PlanMode, e.skillKey)
+	composer.Build()
 }

@@ -105,7 +105,9 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 
 	fmt.Println("      _____________  _______  __.    ____.      _________.__                         \n     /   _____/\\   \\/  /    |/ _|   |    |     /   _____/|  |__   ______  _  ________\n     \\_____  \\  \\     /|      <     |    |     \\_____  \\ |  |  \\ /  _ \\ \\/ \\/ /  ___/\n     /        \\ /     \\|    |  \\/\\__|    |     /        \\|   Y  (  <_> )     /\\___ \\ \n    /_______  //___/\\  \\____|__ \\________|    /_______  /|___|  /\\____/ \\/\\_//____  >\n            \\/       \\_/       \\/                     \\/      \\/                  \\/ ")
 	fmt.Println("工作区:", workDir)
-	fmt.Println("正在加载技能与记忆...")
+	reporter.spin.start("正在加载技能与记忆...")
+	eng.PreLoad(workDir)
+	reporter.spin.halt()
 	fmt.Println("Shows CLI 已启动，输入 /quit 退出")
 	fmt.Println()
 
