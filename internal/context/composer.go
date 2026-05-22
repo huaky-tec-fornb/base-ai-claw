@@ -123,7 +123,15 @@ bash ls claw/memory/  ← 必须先扫描，不能凭记忆猜测有哪些文件
 ### STEP 5: NAMING（命名规范）
 文件名格式: memory-<中文主题>-<english-topic>.md
 示例: memory-编码风格-coding-style.md / memory-项目目标-project-goals.md
-首行用 # 标题概括主题，正文记录详情。
+
+文件必须使用 YAML frontmatter 格式，与技能文件一致：
+---
+name: 记忆名称
+description: 一句话摘要（注入系统提示词，80字以内）
+---
+正文详情（完整记录，不超过800字）
+
+这样系统能自动提取 description 作为摘要注入，正文仅在需要时通过 read_file 查阅。
 `)
 
 	return schema.Message{
