@@ -34,7 +34,7 @@ func main() {
 	os.MkdirAll(workDir, 0755)
 
 	// 初始化 .claw 目录结构
-	clawDir := filepath.Join(workDir, ".claw")
+	clawDir := filepath.Join(workDir, "claw")
 	os.MkdirAll(filepath.Join(clawDir, "skills"), 0755)
 	os.MkdirAll(filepath.Join(clawDir, "skills-encrypted"), 0755)
 
@@ -61,7 +61,7 @@ claw 会在每次对话时自动读取此文件，并将其注入 system prompt�
 	llmProvider := provider.NewDeepSeekProvider(cfg.DeepSeekAPI, cfg.Model)
 	registry := tools.NewRegistry()
 
-	bgManager := tools.NewBackgroundManager(filepath.Join(workDir, ".claw", "background"))
+	bgManager := tools.NewBackgroundManager(filepath.Join(workDir, "claw", "background"))
 	defer bgManager.KillAll()
 
 	registry.Register(tools.NewReadFileTool(workDir))

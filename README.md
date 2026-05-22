@@ -96,7 +96,7 @@ base-ai-claw/
 │       └── edit_file.go          # Fuzzy string replace / 模糊匹配替换
 ├── workspace/
 │   ├── AGENTS.md                 # Project-specific guidelines / 项目专属规范
-│   └── .claw/
+│   └── claw/
 │       ├── skills/               # Plaintext skills / 明文技能
 │       ├── skills-encrypted/     # Encrypted skills (optional) / 加密技能（可选）
 │       └── background/           # Background process logs / 后台进程日志
@@ -213,10 +213,10 @@ description: 当用户要求做某事时触发此技能 / When the user asks to 
 
 ### Plaintext Skills / 明文技能
 
-将 `SKILL.md` 放在 `workspace/.claw/skills/` 下，支持任意嵌套深度——加载器递归扫描所有名为 `SKILL.md` 的文件。Place `SKILL.md` files under `workspace/.claw/skills/`. Any directory depth is supported.
+将 `SKILL.md` 放在 `workspace/claw/skills/` 下，支持任意嵌套深度——加载器递归扫描所有名为 `SKILL.md` 的文件。Place `SKILL.md` files under `workspace/claw/skills/`. Any directory depth is supported.
 
 ```
-workspace/.claw/skills/
+workspace/claw/skills/
 ├── git-workflow/
 │   └── SKILL.md
 ├── code-review/
@@ -264,7 +264,7 @@ go run ./cmd/encrypt-skill/ -in my-skill/SKILL.md -key "<base64-key>"
 **Step 4: Place encrypted file / 放入加密目录**
 
 ```
-workspace/.claw/skills-encrypted/
+workspace/claw/skills-encrypted/
 ├── secret-workflow.md.enc
 └── proprietary-setup.md.enc
 ```
@@ -293,11 +293,11 @@ bash 工具支持启动长期运行进程（开发服务器、守护进程）而
 |---|---|
 | 启动开发服务器 / Start dev server | `bash {command: "npm run dev", background: true}` |
 | 列出后台进程 / List background | `bash {bg_list: true}` |
-| 查看后台日志 / Check logs | `bash {command: "tail -50 .claw/background/bg_xxx.log"}` |
+| 查看后台日志 / Check logs | `bash {command: "tail -50 claw/background/bg_xxx.log"}` |
 | 终止后台进程 / Stop process | `bash {command: "kill <PID>"}` |
 
 - 前台命令保持 30 秒超时 / Foreground commands keep the 30s timeout
-- 后台进程日志写入 `workspace/.claw/background/<id>.log` / Logs written to that path
+- 后台进程日志写入 `workspace/claw/background/<id>.log` / Logs written to that path
 - 所有后台进程在程序退出时自动清理 / All background processes auto-killed on exit
 - 前台命令超时后，工具会提示模型使用 `background: true` / Timeout hints model to retry with background mode
 

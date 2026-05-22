@@ -27,9 +27,9 @@ func NewSkillLoader(workDir string, key []byte) *SkillLoader {
 	return &SkillLoader{workDir: workDir, decryptKey: key}
 }
 
-// LoadAll 扫描 .claw/skills 目录，解析所有 SKILL.md，并格式化为字符串准备注入 Context
+// LoadAll 扫描 claw/skills 目录，解析所有 SKILL.md，并格式化为字符串准备注入 Context
 func (s *SkillLoader) LoadAll() string {
-	skillBaseDir := filepath.Join(s.workDir, ".claw", "skills")
+	skillBaseDir := filepath.Join(s.workDir, "claw", "skills")
 
 	// 如果目录不存在，说明当前工作区没有配置技能，静默返回
 	if _, err := os.Stat(skillBaseDir); os.IsNotExist(err) {
@@ -63,7 +63,7 @@ func (s *SkillLoader) LoadAll() string {
 	})
 
 	// 扫描加密技能目录
-	encryptedDir := filepath.Join(s.workDir, ".claw", "skills-encrypted")
+	encryptedDir := filepath.Join(s.workDir, "claw", "skills-encrypted")
 	if len(s.decryptKey) > 0 {
 		if info, err := os.Stat(encryptedDir); err == nil && info.IsDir() {
 			filepath.WalkDir(encryptedDir, func(path string, d fs.DirEntry, err error) error {
