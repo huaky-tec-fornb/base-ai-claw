@@ -140,12 +140,13 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 	}
 }
 
-// —— rawReader: 自主 raw mode 输入，原生支持 bracketed paste ——
+// —— rawReader: 自主 raw mode 输入，原生支持 bracketed paste + 基本行编辑 ——
 
 type rawReader struct {
 	fd       int
 	oldState *term.State
 	stdin    *bufio.Reader
+	history  []string
 }
 
 func newRawReader() *rawReader {
@@ -154,17 +155,18 @@ func newRawReader() *rawReader {
 	if err != nil {
 		log.Fatalf("设置终端 raw mode 失败: %v", err)
 	}
-	fmt.Print("\x1b[?2004h") // 终端端开启 bracketed paste
+	fmt.Print("\x1b[?2004h")
 	return &rawReader{fd: fd, oldState: oldState, stdin: bufio.NewReader(os.Stdin)}
 }
 
 func (r *rawReader) Close() {
-	fmt.Print("\x1b[?2004l") // 关闭 bracketed paste
+	fmt.Print("\x1b[?2004l")
 	term.Restore(r.fd, r.oldState)
 }
 
 func (r *rawReader) ReadLine() (string, error) {
-	var buf []byte
+	var chars []rune // 当前行内容（rune 数组，支持 UTF-8）
+	pos := 0         // 光标在 chars 中的位置
 	pasting := false
 
 	for {
@@ -176,20 +178,30 @@ func (r *rawReader) ReadLine() (string, error) {
 			return "", err
 		}
 
-		// ESC 序列处理
+		// ESC 序列
 		if b == 0x1b {
-			seq := r.tryReadEscape()
-			switch seq {
-			case "[200~": // paste start
+			seq := r.readESC()
+			switch {
+			case seq == "[200~": // paste start
 				pasting = true
-				continue
-			case "[201~": // paste end
+			case seq == "[201~": // paste end
 				pasting = false
-				continue
-			default:
-				// 未知 ESC 序列，忽略
-				continue
+			case seq == "[D" || seq == "[C" || seq == "[B" || seq == "[A":
+				r.handleArrow(seq, &chars, &pos)
+			case seq == "[H": // Home
+				moveCursor(-pos)
+				pos = 0
+			case seq == "[F" || seq == "OF": // End
+				dist := len(chars) - pos
+				moveCursor(dist)
+				pos = len(chars)
+			case seq == "[3~": // Delete
+				if pos < len(chars) {
+					chars = append(chars[:pos], chars[pos+1:]...)
+					redraw(chars, pos)
+				}
 			}
+			continue
 		}
 
 		// Ctrl+C
@@ -199,8 +211,30 @@ func (r *rawReader) ReadLine() (string, error) {
 		}
 
 		// Ctrl+D（行首无内容时退出）
-		if b == 4 && len(buf) == 0 {
+		if b == 4 && len(chars) == 0 {
 			return "", fmt.Errorf("eof")
+		}
+
+		// Ctrl+A: 跳到行首
+		if b == 1 {
+			moveCursor(-pos)
+			pos = 0
+			continue
+		}
+
+		// Ctrl+E: 跳到行尾
+		if b == 5 {
+			dist := len(chars) - pos
+			moveCursor(dist)
+			pos = len(chars)
+			continue
+		}
+
+		// Ctrl+K: 删除到行尾
+		if b == 11 {
+			chars = chars[:pos]
+			redraw(chars, pos)
+			continue
 		}
 
 		// Enter
@@ -209,67 +243,77 @@ func (r *rawReader) ReadLine() (string, error) {
 			break
 		}
 		if b == '\n' && !pasting {
-			// raw mode 下 \n 可能单独出现
 			fmt.Print("\r\n")
 			break
 		}
 
 		// Backspace
 		if b == 0x7f || b == '\b' {
-			if len(buf) > 0 {
-				buf = buf[:len(buf)-1]
-				fmt.Print("\b \b")
+			if pos > 0 {
+				chars = append(chars[:pos-1], chars[pos:]...)
+				pos--
+				redraw(chars, pos)
 			}
 			continue
 		}
 
 		// Tab
 		if b == '\t' {
-			buf = append(buf, '\t')
-			fmt.Print("\t")
+			r.insertChar(&chars, &pos, '\t')
 			continue
 		}
 
-		// 粘贴模式下的换行：作为字面量保留
+		// 粘贴模式下的换行：字面量保留
 		if (b == '\r' || b == '\n') && pasting {
-			// \r\n 配对
 			if b == '\r' {
 				next, _ := r.stdin.Peek(1)
 				if len(next) > 0 && next[0] == '\n' {
 					r.stdin.ReadByte()
 				}
 			}
-			buf = append(buf, '\n')
+			r.insertChar(&chars, &pos, '\n')
 			fmt.Print("\r\n")
 			continue
 		}
 
-		// 其他控制字符，忽略
+		// 控制字符，忽略
 		if b < 32 {
 			continue
 		}
 
-		// 可打印字符
-		buf = append(buf, b)
-		fmt.Print(string(b))
+		// UTF-8 编码的可打印字符：累积到完整 rune
+		runeBytes := []byte{b}
+		if b >= 0xc0 { // 多字节 UTF-8 起始字节
+			more := utf8BytesFromLead(b) - 1
+			for i := 0; i < more; i++ {
+				nb, err := r.stdin.ReadByte()
+				if err != nil {
+					break
+				}
+				runeBytes = append(runeBytes, nb)
+			}
+		}
+		ru := decodeRune(runeBytes)
+		r.insertChar(&chars, &pos, ru)
 	}
 
-	return string(buf), nil
+	return string(chars), nil
 }
 
-// tryReadEscape 尝试读取一个 ESC 序列（不包含开头的 0x1b），超时或无法识别则返回空。
-func (r *rawReader) tryReadEscape() string {
-	// 先读第二个字节（通常是 '['）
+// readESC 读取 ESC 序列（不包含开头的 0x1b）
+func (r *rawReader) readESC() string {
 	second, err := r.stdin.ReadByte()
 	if err != nil {
 		return ""
 	}
+	if second == 'O' {
+		// ESC O 序列（如 Fn 键）
+		third, _ := r.stdin.ReadByte()
+		return string([]byte{'O', third})
+	}
 	if second != '[' {
-		// 可能是 ESC + 单字符（如 ESC O 等），简单返回
 		return string(second)
 	}
-
-	// 读取 CSI 参数部分和终结符（如 ~）
 	var seq strings.Builder
 	seq.WriteByte('[')
 	for {
@@ -278,9 +322,80 @@ func (r *rawReader) tryReadEscape() string {
 			return seq.String()
 		}
 		seq.WriteByte(b)
-		// CSI 序列以 0x40-0x7e 范围的字符结束
 		if b >= 0x40 && b <= 0x7e {
 			return seq.String()
 		}
 	}
+}
+
+func (r *rawReader) handleArrow(seq string, chars *[]rune, pos *int) {
+	switch seq {
+	case "[D": // Left
+		if *pos > 0 {
+			*pos--
+			moveCursor(-1)
+		}
+	case "[C": // Right
+		if *pos < len(*chars) {
+			*pos++
+			moveCursor(1)
+		}
+	}
+}
+
+func (r *rawReader) insertChar(chars *[]rune, pos *int, ru rune) {
+	// 在光标位置插入
+	if *pos == len(*chars) {
+		*chars = append(*chars, ru)
+	} else {
+		*chars = append((*chars)[:*pos], append([]rune{ru}, (*chars)[*pos:]...)...)
+	}
+	*pos++
+	redraw(*chars, *pos)
+}
+
+// —— 终端渲染辅助 ——
+
+func moveCursor(delta int) {
+	if delta < 0 {
+		fmt.Printf("\033[%dD", -delta)
+	} else if delta > 0 {
+		fmt.Printf("\033[%dC", delta)
+	}
+}
+
+func redraw(chars []rune, cursorPos int) {
+	// 清行 → 打印内容 → 光标归位
+	fmt.Print("\r\033[K")
+	fmt.Print(string(chars))
+	// 把光标移到正确位置
+	dist := len(chars) - cursorPos
+	if dist > 0 {
+		fmt.Printf("\033[%dD", dist)
+	}
+}
+
+// —— UTF-8 辅助 ——
+
+func utf8BytesFromLead(b byte) int {
+	switch {
+	case b&0x80 == 0:
+		return 1
+	case b&0xe0 == 0xc0:
+		return 2
+	case b&0xf0 == 0xe0:
+		return 3
+	case b&0xf8 == 0xf0:
+		return 4
+	default:
+		return 1
+	}
+}
+
+func decodeRune(b []byte) rune {
+	if len(b) == 1 {
+		return rune(b[0])
+	}
+	r, _, _ := bufio.NewReader(strings.NewReader(string(b))).ReadRune()
+	return r
 }
