@@ -93,6 +93,7 @@ func (c *PromptComposer) Build() schema.Message {
 
 ## 启动时巡检
 每次会话开始时，第一时间用 bash ls claw/memory/ 扫描已有记忆，检查：
+- 是否有记忆文件是纯文本格式（没有 YAML frontmatter）？如有则转换为标准格式。
 - 是否有标记为 [待确认] 的项目，可被本次对话澄清？
 - 是否有两个记忆文件主题重叠超过50%？如有则合并为一条。
 处理完毕后再正常回复用户。
