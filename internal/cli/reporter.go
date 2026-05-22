@@ -112,6 +112,10 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 	}
 	defer rl.Close()
 
+	// 终端开启 bracketed paste，配合 readline 原生粘贴处理
+	fmt.Print("\x1b[?2004h")
+	defer fmt.Print("\x1b[?2004l")
+
 	sess := ctxpkg.GlobalSessionMgr.GetOrCreate("cli", workDir)
 
 	fmt.Println("      _____________  _______  __.    ____.      _________.__                         \n     /   _____/\\   \\/  /    |/ _|   |    |     /   _____/|  |__   ______  _  ________\n     \\_____  \\  \\     /|      <     |    |     \\_____  \\ |  |  \\ /  _ \\ \\/ \\/ /  ___/\n     /        \\ /     \\|    |  \\/\\__|    |     /        \\|   Y  (  <_> )     /\\___ \\ \n    /_______  //___/\\  \\____|__ \\________|    /_______  /|___|  /\\____/ \\/\\_//____  >\n            \\/       \\_/       \\/                     \\/      \\/                  \\/ ")
