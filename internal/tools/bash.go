@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -116,7 +115,7 @@ func (t *BashTool) handleForeground(ctx context.Context, command string) (string
 	timeoutCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(timeoutCtx, "bash", "-c", command)
+	cmd := shellCommandContext(timeoutCtx, command)
 	cmd.Dir = t.workDir
 
 	out, err := cmd.CombinedOutput()

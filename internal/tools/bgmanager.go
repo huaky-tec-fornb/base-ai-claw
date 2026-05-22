@@ -47,7 +47,7 @@ func (m *BackgroundManager) Start(command string, workDir string) (*BgProcess, e
 		return nil, fmt.Errorf("创建日志文件失败: %w", err)
 	}
 
-	cmd := exec.Command("bash", "-c", command)
+	cmd := shellCommand(command)
 	cmd.Dir = workDir
 	cmd.Stdout = f
 	cmd.Stderr = f
