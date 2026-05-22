@@ -38,6 +38,26 @@ func main() {
 	os.MkdirAll(filepath.Join(clawDir, "skills"), 0755)
 	os.MkdirAll(filepath.Join(clawDir, "skills-encrypted"), 0755)
 
+	// 如果 AGENTS.md 不存在，创建默认模板
+	agentsPath := filepath.Join(workDir, "AGENTS.md")
+	if _, err := os.Stat(agentsPath); os.IsNotExist(err) {
+		defaultAgents := `# AGENTS.md — 项目专属规范
+
+在此文件中编写你的项目架构规范、编码约定和技术栈说明。
+claw 会在每次对话时自动读取此文件，并将其注入 system prompt。
+
+## 示例
+
+- 项目使用 Go 1.21+，模块名为 base-ai-claw
+- API 返回格式统一为 JSON: { "code": 0, "message": "ok", "data": ... }
+- 所有错误提示使用中文
+- 编辑文件前必须先 read_file 确认当前内容
+`
+		if err := os.WriteFile(agentsPath, []byte(defaultAgents), 0644); err != nil {
+			log.Printf("警告: 创建默认 AGENTS.md 失败: %v", err)
+		}
+	}
+
 	llmProvider := provider.NewDeepSeekProvider(cfg.DeepSeekAPI, cfg.Model)
 	registry := tools.NewRegistry()
 
