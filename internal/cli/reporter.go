@@ -125,13 +125,16 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 	fmt.Println("Shows CLI 已启动")
 	fmt.Println()
 
-	// —— 启动巡检：模型扫描 claw/memory/，静默执行 ——
-	reporter.spin.start("正在巡检记忆...")
-	silentReporter := &CLIReporter{silent: true}
-	sess.Append(schema.Message{Role: schema.RoleUser, Content: "[系统指令] 检查 claw/memory/ 目录，执行启动巡检：转换纯文本为 frontmatter 格式、检查 [待确认] 项目、合并重叠记忆。完成后不要输出任何解释，直接结束。"})
-	eng.Run(context.Background(), sess, silentReporter)
-	reporter.spin.halt()
-	fmt.Println("记忆巡检完成")
+	// —— 启动巡检：仅在 memory 目录有文件时才调 LLM ——
+	memoryDir := filepath.Join(workDir, "claw", "memory")
+	if entries, _ := os.ReadDir(memoryDir); len(entries) > 0 {
+		reporter.spin.start("正在巡检记忆...")
+		silentReporter := &CLIReporter{silent: true}
+		sess.Append(schema.Message{Role: schema.RoleUser, Content: "[系统指令] 检查 claw/memory/ 目录，执行启动巡检：检查 [待确认] 项目是否可澄清、是否有重叠超过50%的记忆文件需要合并。完成后不要输出任何解释，直接结束。"})
+		eng.Run(context.Background(), sess, silentReporter)
+		reporter.spin.halt()
+		fmt.Println("记忆巡检完成")
+	}
 
 	for {
 		input, err := rl.Readline()
