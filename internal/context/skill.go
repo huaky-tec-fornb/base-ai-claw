@@ -97,21 +97,12 @@ func (s *SkillLoader) LoadAll() string {
 	return builder.String()
 }
 
-// loadMemories 加载 claw/memory/ 下的记忆文件：user-profile 永久加载，其余按时间取最近 10 条
+// loadMemories 加载 claw/memory/ 下的所有 .md 文件，按修改时间降序取最近 10 条
 func (s *SkillLoader) loadMemories(builder *strings.Builder) {
 	memoryDir := filepath.Join(s.workDir, "claw", "memory")
 	info, err := os.Stat(memoryDir)
 	if err != nil || !info.IsDir() {
 		return
-	}
-
-	// —— 用户画像：永久加载，不受数量限制 ——
-	profilePath := filepath.Join(memoryDir, "USER.md")
-	if profileContent, err := os.ReadFile(profilePath); err == nil {
-		summary := extractMemorySummary(string(profileContent))
-		builder.WriteString("\n### 用户画像 (User Profile)\n")
-		builder.WriteString("#### user-profile\n")
-		builder.WriteString(fmt.Sprintf("**摘要**: %s\n\n", summary))
 	}
 
 	entries, err := os.ReadDir(memoryDir)

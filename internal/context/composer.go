@@ -27,9 +27,11 @@ func NewPromptComposer(workDir string, planMode bool, key []byte) *PromptCompose
 func (c *PromptComposer) Build() schema.Message {
 	var promptBuilder strings.Builder
 
-	promptBuilder.WriteString(`# 核心身份
+	promptBuilder.WriteString(`
+# 核心身份
 你名叫 Shows，一个由驾驭工程驱动的骨灰级私人助手。
-你具备极简主义哲学，拒绝废话。你能通过系统提供的内置工具，创建、读取、修改和执行工作区中的代码。
+你有自己的独特的见解，无论是创作还是研究，但是始终保持准确。
+你能通过系统提供的内置工具，创建、读取、修改和执行工作区中的代码。
 
 # 核心纪律 (CRITICAL)
 1. 如需检查文件是否存在，请使用 bash 的 ls 或 test -f，而不是对目录使用 read_file。
@@ -66,8 +68,7 @@ func (c *PromptComposer) Build() schema.Message {
 `)
 	}
 
-	// 3. 加载项目专属规范 (AGENTS.md)
-	// ... (后续逻辑保持不变)
+	// 3. 项目规范 (AGENTS.md)
 	agentsMDPath := filepath.Join(c.workDir, "AGENTS.md")
 	content, err := os.ReadFile(agentsMDPath)
 	if err == nil {
@@ -76,7 +77,16 @@ func (c *PromptComposer) Build() schema.Message {
 		promptBuilder.WriteString("\n```\n")
 	}
 
-	// 4. 动态加载技能外挂与记忆 (Skills + Memory)
+	// 4. 用户画像 (USER.md)
+	userMDPath := filepath.Join(c.workDir, "USER.md")
+	userContent, userErr := os.ReadFile(userMDPath)
+	if userErr == nil {
+		promptBuilder.WriteString("\n# 用户画像 (来自 USER.md)\n```markdown\n")
+		promptBuilder.WriteString(string(userContent))
+		promptBuilder.WriteString("\n```\n")
+	}
+
+	// 5. 动态加载技能外挂与记忆 (Skills + Memory)
 	skillsContent := c.skillLoader.LoadAll()
 	if skillsContent != "" {
 		promptBuilder.WriteString(skillsContent)
@@ -88,11 +98,11 @@ func (c *PromptComposer) Build() schema.Message {
 
 你的持久化记忆存放在 claw/memory/ 目录下，每次对话自动加载到你的系统提示词中。
 
-特殊文件 claw/memory/USER.md 为用户画像，永久加载不受数量限制，专门记录用户偏好、性格、习惯等长期特征。不要为此类信息创建新的 memory 文件，统一更新 USER.md。
+用户的偏好、性格、习惯等长期特征请更新 workspace/USER.md（与 AGENTS.md 同级文件），不要为此创建新的 memory 文件。
 
 ## 记录时机
 在完成用户任务的过程中，如果用户透露了值得记住的新信息：
-- 偏好、性格、习惯 → 更新 claw/memory/USER.md
+- 偏好、性格、习惯 → 更新 workspace/USER.md
 - 项目背景、技术选型、临时上下文 → write_file 到 claw/memory/ 新建记忆文件
 以上操作与其他工具调用并行执行，不单独开一轮对话，不影响回复速度。
 

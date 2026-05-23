@@ -42,14 +42,13 @@ func main() {
 	// 如果 AGENTS.md 不存在，创建默认模板
 	agentsPath := filepath.Join(workDir, "AGENTS.md")
 	if _, err := os.Stat(agentsPath); os.IsNotExist(err) {
-		defaultAgents := `# AGENTS.md — 项目专属规范
+		defaultAgents := `# AGENTS.md — 全局专属规范
 
-在此文件中编写你的项目架构规范、编码约定和技术栈说明。
+在此文件中编写你的全局规范、约定和技术栈说明等。
 claw 会在每次对话时自动读取此文件，并将其注入 system prompt。
 
 ## 示例
 
-- 项目使用 Go 1.21+，模块名为 base-ai-claw
 - API 返回格式统一为 JSON: { "code": 0, "message": "ok", "data": ... }
 - 所有错误提示使用中文
 - 编辑文件前必须先 read_file 确认当前内容
@@ -60,23 +59,19 @@ claw 会在每次对话时自动读取此文件，并将其注入 system prompt�
 	}
 
 	// 如果 USER.md 不存在，创建空模板
-	userPath := filepath.Join(clawDir, "memory", "USER.md")
-	if _, err := os.Stat(userPath); os.IsNotExist(err) {
-		defaultUser := `---
-name: 用户画像
-description: 用户偏好、性格与习惯（永久加载，不受数量限制）
----
+	userMD := filepath.Join(workDir, "USER.md")
+	if _, err := os.Stat(userMD); os.IsNotExist(err) {
+		defaultUser := `# USER.md — 用户画像
+
+你的偏好、性格与习惯，由 Shows 在对话中自动维护。
 
 ## 编程偏好
-（由模型在对话中自动更新）
 
 ## 沟通风格
-（由模型在对话中自动更新）
 
 ## 其他习惯
-（由模型在对话中自动更新）
 `
-		if err := os.WriteFile(userPath, []byte(defaultUser), 0644); err != nil {
+		if err := os.WriteFile(userMD, []byte(defaultUser), 0644); err != nil {
 			log.Printf("警告: 创建默认 USER.md 失败: %v", err)
 		}
 	}
