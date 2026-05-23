@@ -59,6 +59,28 @@ claw 会在每次对话时自动读取此文件，并将其注入 system prompt�
 		}
 	}
 
+	// 如果 USER.md 不存在，创建空模板
+	userPath := filepath.Join(clawDir, "memory", "USER.md")
+	if _, err := os.Stat(userPath); os.IsNotExist(err) {
+		defaultUser := `---
+name: 用户画像
+description: 用户偏好、性格与习惯（永久加载，不受数量限制）
+---
+
+## 编程偏好
+（由模型在对话中自动更新）
+
+## 沟通风格
+（由模型在对话中自动更新）
+
+## 其他习惯
+（由模型在对话中自动更新）
+`
+		if err := os.WriteFile(userPath, []byte(defaultUser), 0644); err != nil {
+			log.Printf("警告: 创建默认 USER.md 失败: %v", err)
+		}
+	}
+
 	llmProvider := provider.NewDeepSeekProvider(cfg.DeepSeekAPI, cfg.Model)
 	registry := tools.NewRegistry()
 
