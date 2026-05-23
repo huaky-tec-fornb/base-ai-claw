@@ -289,7 +289,7 @@ func (r *rawReader) ReadLine() (string, error) {
 	return string(chars), nil
 }
 
-// readPasteContent 在 paste 模式下读取，直到 \x1b[201~。内容原样保留。
+// readPasteContent 在 paste 模式下读取，直到 \x1b[201~。
 func (r *rawReader) readPasteContent(chars *[]rune, pos *int) {
 	buf := make([]byte, 0, 4096)
 	for {
@@ -297,31 +297,27 @@ func (r *rawReader) readPasteContent(chars *[]rune, pos *int) {
 		if err != nil {
 			break
 		}
-		if b == 0x1b {
-			// 尝试匹配 paste end: \x1b[201~
-			if r.matchExact("[201~") {
-				break
-			}
-			// 不是 end 标记，0x1b 当普通字符保留，继续读取后续
-			buf = append(buf, 0x1b)
-			continue
+		if b == 0x1b && r.matchExact("[201~") {
+			break
 		}
 		// \r\n → \n
 		if b == '\r' {
-			next, _ := r.stdin.Peek(1)
-			if len(next) > 0 && next[0] == '\n' {
-				r.stdin.ReadByte()
+			if r.matchExact("\n") {
+				b = '\n'
 			}
-			b = '\n'
 		}
 		buf = append(buf, b)
 	}
 
-	str := string(buf)
-	for _, ru := range str {
-		*chars = append((*chars)[:*pos], append([]rune{ru}, (*chars)[*pos:]...)...)
-		*pos++
-	}
+	// 批量插入：在 pos 处插入整个粘贴内容
+	pasted := []rune(string(buf))
+	newChars := make([]rune, 0, len(*chars)+len(pasted))
+	newChars = append(newChars, (*chars)[:*pos]...)
+	newChars = append(newChars, pasted...)
+	newChars = append(newChars, (*chars)[*pos:]...)
+	*chars = newChars
+	*pos += len(pasted)
+
 	r.redrawLine(*chars, *pos)
 }
 
