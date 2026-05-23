@@ -378,10 +378,18 @@ func (r *rawReader) insertAt(chars *[]rune, pos *int, ru rune) {
 // —— 终端渲染（按显示列宽计算） ——
 
 func cursorToDisplayCol(chars []rune, pos int) {
-	// 从行首重新定位：先回到行首，再向右移动 pos 个 rune 的显示宽度
+	// 从最后一个换行之后算起（多行内容支持）
 	fmt.Print("\r")
 	pre := chars[:pos]
-	col := displayWidth(pre)
+	// 找到 pos 之前最后一个 \n，只算其后的列宽
+	lastNL := -1
+	for i := len(pre) - 1; i >= 0; i-- {
+		if pre[i] == '\n' {
+			lastNL = i
+			break
+		}
+	}
+	col := displayWidth(pre[lastNL+1:])
 	if col > 0 {
 		fmt.Printf("\033[%dC", col)
 	}
