@@ -130,7 +130,7 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 	if entries, _ := os.ReadDir(memoryDir); len(entries) > 0 {
 		reporter.spin.start("正在巡检记忆...")
 		silentReporter := &CLIReporter{silent: true}
-		sess.Append(schema.Message{Role: schema.RoleUser, Content: "[系统指令] 检查 claw/memory/ 目录，执行启动巡检：检查 [待确认] 项目是否可澄清、是否有重叠超过50%的记忆文件需要合并。完成后不要输出任何解释，直接结束。"})
+		sess.Append(schema.Message{Role: schema.RoleUser, Content: "[系统指令] 查看系统提示词中的记忆摘要，仅当发现 [待确认] 项目或重叠主题时才 read_file 查阅全文并处理。无需任何操作则直接结束。"})
 		eng.Run(context.Background(), sess, silentReporter)
 		reporter.spin.halt()
 		fmt.Println("记忆巡检完成")
