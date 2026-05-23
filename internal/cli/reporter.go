@@ -90,8 +90,9 @@ func (r *CLIReporter) OnToolCall(ctx context.Context, toolName string, args stri
 func (r *CLIReporter) OnToolResult(ctx context.Context, toolName string, result string, isError bool) {}
 func (r *CLIReporter) OnMessage(ctx context.Context, content string) {
 	r.spin.halt()
-	fmt.Print(content)
-	fmt.Println()
+	// raw mode 下 \n 不会自动转 \r\n，需要手动修复，否则光标偏移
+	fmt.Print(strings.ReplaceAll(content, "\n", "\r\n"))
+	fmt.Print("\r\n")
 }
 
 // —— CLI Loop ——
@@ -388,7 +389,9 @@ func cursorToDisplayCol(chars []rune, pos int) {
 
 func (r *rawReader) redrawLine(chars []rune, pos int) {
 	fmt.Print("\r\033[K")
-	fmt.Print(string(chars))
+	// raw mode 下 \n 需要配套 \r
+	s := strings.ReplaceAll(string(chars), "\n", "\r\n")
+	fmt.Print(s)
 	cursorToDisplayCol(chars, pos)
 }
 
