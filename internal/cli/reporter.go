@@ -76,29 +76,22 @@ func (s *spinner) halt() {
 // —— Reporter ——
 
 type CLIReporter struct {
-	spin   spinner
-	silent bool // 静默模式：不打印模型回复
+	spin spinner
 }
 
 var _ engine.Reporter = (*CLIReporter)(nil)
 
 func (r *CLIReporter) OnThinking(ctx context.Context) {
-	if !r.silent {
-		r.spin.start("正在思考...")
-	}
+	r.spin.start("正在思考...")
 }
 func (r *CLIReporter) OnToolCall(ctx context.Context, toolName string, args string) {
-	if !r.silent {
-		r.spin.start(fmt.Sprintf("正在执行: %s", toolName))
-	}
+	r.spin.start(fmt.Sprintf("正在执行: %s", toolName))
 }
 func (r *CLIReporter) OnToolResult(ctx context.Context, toolName string, result string, isError bool) {}
 func (r *CLIReporter) OnMessage(ctx context.Context, content string) {
 	r.spin.halt()
-	if !r.silent {
-		fmt.Print(content)
-		fmt.Println()
-	}
+	fmt.Print(content)
+	fmt.Println()
 }
 
 // —— CLI Loop ——
@@ -124,17 +117,6 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 	reporter.spin.halt()
 	fmt.Println("Shows CLI 已启动")
 	fmt.Println()
-
-	// —— 启动巡检：仅在 memory 目录有文件时才调 LLM ——
-	memoryDir := filepath.Join(workDir, "claw", "memory")
-	if entries, _ := os.ReadDir(memoryDir); len(entries) > 0 {
-		reporter.spin.start("正在巡检记忆...")
-		silentReporter := &CLIReporter{silent: true}
-		sess.Append(schema.Message{Role: schema.RoleUser, Content: "[系统指令] 查看系统提示词中的记忆摘要，仅当发现 [待确认] 项目或重叠主题时才 read_file 查阅全文并处理。无需任何操作则直接结束。"})
-		eng.Run(context.Background(), sess, silentReporter)
-		reporter.spin.halt()
-		fmt.Println("记忆巡检完成")
-	}
 
 	for {
 		input, err := rl.Readline()
