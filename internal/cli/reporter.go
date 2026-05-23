@@ -76,22 +76,29 @@ func (s *spinner) halt() {
 // —— Reporter ——
 
 type CLIReporter struct {
-	spin spinner
+	spin   spinner
+	silent bool // 静默模式：不打印模型回复
 }
 
 var _ engine.Reporter = (*CLIReporter)(nil)
 
 func (r *CLIReporter) OnThinking(ctx context.Context) {
-	r.spin.start("正在思考...")
+	if !r.silent {
+		r.spin.start("正在思考...")
+	}
 }
 func (r *CLIReporter) OnToolCall(ctx context.Context, toolName string, args string) {
-	r.spin.start(fmt.Sprintf("正在执行: %s", toolName))
+	if !r.silent {
+		r.spin.start(fmt.Sprintf("正在执行: %s", toolName))
+	}
 }
 func (r *CLIReporter) OnToolResult(ctx context.Context, toolName string, result string, isError bool) {}
 func (r *CLIReporter) OnMessage(ctx context.Context, content string) {
 	r.spin.halt()
-	fmt.Print(content)
-	fmt.Println()
+	if !r.silent {
+		fmt.Print(content)
+		fmt.Println()
+	}
 }
 
 // —— CLI Loop ——
@@ -118,12 +125,13 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 	fmt.Println("Shows CLI 已启动")
 	fmt.Println()
 
-	// —— 启动巡检：模型扫描 claw/memory/，转换格式、合并重复 ——
+	// —— 启动巡检：模型扫描 claw/memory/，静默执行 ——
 	reporter.spin.start("正在巡检记忆...")
-	sess.Append(schema.Message{Role: schema.RoleUser, Content: "[系统指令] 检查 claw/memory/ 目录，执行启动巡检：转换纯文本为 frontmatter 格式、检查 [待确认] 项目、合并重叠记忆。"})
-	eng.Run(context.Background(), sess, reporter)
+	silentReporter := &CLIReporter{silent: true}
+	sess.Append(schema.Message{Role: schema.RoleUser, Content: "[系统指令] 检查 claw/memory/ 目录，执行启动巡检：转换纯文本为 frontmatter 格式、检查 [待确认] 项目、合并重叠记忆。完成后不要输出任何解释，直接结束。"})
+	eng.Run(context.Background(), sess, silentReporter)
 	reporter.spin.halt()
-	fmt.Println()
+	fmt.Println("记忆巡检完成")
 
 	for {
 		input, err := rl.Readline()
