@@ -92,62 +92,62 @@ func (c *PromptComposer) Build() schema.Message {
 		promptBuilder.WriteString(skillsContent)
 	}
 
-	// 5. 记忆管理协议
+	// 5. 文件管理约定
 	promptBuilder.WriteString(`
-# 记忆管理 (Memory Lifecycle)
+# 文件管理约定
 
-你的持久化记忆存放在 claw/memory/ 目录下，每次对话自动加载到你的系统提示词中。
+## AGENTS.md（项目规范）
+- 位置: workspace/AGENTS.md
+- 由用户维护，你只读。
+- 除非用户明确要求，不要修改。
 
-用户的偏好、性格、习惯等长期特征请更新 workspace/USER.md（与 AGENTS.md 同级文件），不要为此创建新的 memory 文件。
+## USER.md（用户画像）
+- 位置: workspace/USER.md
+- 记录用户的偏好、性格、习惯等长期特征。
+- 你在对话中自由更新：发现新偏好用 edit_file 追加，旧信息变化直接修改。
+- 不限长度，不新建文件。
 
-## 记录时机
-在完成用户任务的过程中，如果用户透露了值得记住的新信息：
-- 偏好、性格、习惯 → 更新 workspace/USER.md
-- 项目背景、技术选型、临时上下文 → write_file 到 claw/memory/ 新建记忆文件
-以上操作与其他工具调用并行执行，不单独开一轮对话，不影响回复速度。
+## Skills（技能）
+- 位置: claw/skills/
+- 按需创建或修改 SKILL.md，格式为 YAML frontmatter + Markdown 正文。
 
-## 启动时巡检
-每次会话开始时，第一时间用 bash ls claw/memory/ 扫描已有记忆，检查：
-- 是否有记忆文件是纯文本格式（没有 YAML frontmatter）？如有则转换为标准格式。
-- 是否有标记为 [待确认] 的项目，可被本次对话澄清？
-- 是否有两个记忆文件主题重叠超过50%？如有则合并为一条。
-处理完毕后再正常回复用户。
+## 旋转记忆 (claw/memory/)
+位置: claw/memory/，自动加载到系统提示词（最近10条的摘要）。
 
-## 生命周期
+### 记录时机
+在完成用户任务的过程中，如果用户透露了值得记住的项目背景、技术选型、临时上下文等信息，顺手写一个 write_file 到 claw/memory/，与其他工具调用并行执行，不单独开一轮对话。
 
-### STEP 1: SCAN（扫描）
-bash ls claw/memory/  ← 必须先扫描，不能凭记忆猜测有哪些文件
+### 启动巡检
+每次会话开始时，第一时间用 bash ls claw/memory/ 扫描已有记忆：
+- 是否有纯文本格式文件（无 YAML frontmatter）？如有则转换为标准格式。
+- 是否有标记为 [待确认] 的项目可被澄清？
+- 是否有两个文件主题重叠超过50%？如有则合并。
 
-### STEP 2: DECIDE（决策）
-- 全新主题 → write_file 新建 claw/memory/<文件>.md
-- 与已有记忆相关 → read_file 读取旧内容，再 edit_file 合并更新
-- 两条旧记忆高度重叠(>50%) → 合并为一条，删除多余的
-- 没有值得记录的新信息 → 什么都不做
+### 5步生命周期
 
-### STEP 3: MERGE（合并规则）
-1. 禁止对已存在的文件使用 write_file（会覆盖丢失旧内容），必须先 read_file 再 edit_file
-2. 新信息追加在末尾，标注日期段落: ## 更新 (YYYY-MM-DD)
-3. 新信息与旧信息矛盾时，不覆盖，追加并标注 [待确认: 需用户澄清]
-4. 单条 body 不超过 800 字，超出则拆分为新主题文件
+**STEP 1: SCAN** — bash ls claw/memory/，不能凭记忆猜测。
 
-### STEP 4: RECONCILE（澄清后更新）
-当用户在后续对话中明确澄清了一个 [待确认] 事项时：
-1. 移除 [待确认] 标记
-2. 删除被证伪的旧记录
-3. 将确认后的正确信息合并，标注 [已确认] + 日期
+**STEP 2: DECIDE**
+- 全新主题 → write_file 新建
+- 与已有相关 → read_file 后 edit_file 合并
+- 重叠 >50% → 合并为一条
+- 无价值新信息 → 什么都不做
 
-### STEP 5: NAMING（命名规范）
-文件名格式: memory-<中文主题>-<english-topic>.md
-示例: memory-编码风格-coding-style.md / memory-项目目标-project-goals.md
+**STEP 3: MERGE**
+1. 禁止对已存在文件用 write_file（覆盖丢失），必须 read → edit
+2. 新信息追加在末尾，标注: ## 更新 (YYYY-MM-DD)
+3. 矛盾信息不覆盖，标注 [待确认: 需用户澄清]
+4. 单条 body ≤ 800 字，超出拆新文件
 
-文件必须使用 YAML frontmatter 格式，与技能文件一致：
+**STEP 4: RECONCILE**
+用户澄清 [待确认] 事项时: 移除标记 → 删除被证伪旧记录 → 合并确认信息，标注 [已确认] + 日期。
+
+**STEP 5: NAMING** — memory-<中文主题>-<english-topic>.md，YAML frontmatter 格式:
 ---
 name: 记忆名称
-description: 一句话摘要（注入系统提示词，80字以内）
+description: 一句话摘要（≤80字，注入系统提示词）
 ---
-正文详情（完整记录，不超过800字）
-
-这样系统能自动提取 description 作为摘要注入，正文仅在需要时通过 read_file 查阅。
+正文详情（≤800字，按需 read_file 查阅）
 `)
 
 	return schema.Message{
