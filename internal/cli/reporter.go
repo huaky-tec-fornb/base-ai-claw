@@ -1,14 +1,17 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ergochat/readline"
 
 	ctxpkg "base-ai-claw/internal/context"
 	"base-ai-claw/internal/engine"
@@ -95,7 +98,15 @@ func (r *CLIReporter) OnMessage(ctx context.Context, content string) {
 
 func RunCLI(eng *engine.AgentEngine, workDir string) {
 	reporter := &CLIReporter{}
-	scanner := bufio.NewScanner(os.Stdin)
+
+	rl, err := readline.NewEx(&readline.Config{
+		Prompt:      "\033[32m> \033[0m",
+		HistoryFile: filepath.Join(workDir, "claw", ".history"),
+	})
+	if err != nil {
+		log.Fatalf("初始化 readline 失败: %v", err)
+	}
+	defer rl.Close()
 
 	sess := ctxpkg.GlobalSessionMgr.GetOrCreate("cli", workDir)
 
@@ -108,13 +119,23 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 	fmt.Println()
 
 	for {
-		fmt.Print("> ")
-		if !scanner.Scan() {
-			fmt.Println("再见！")
-			return
+		input, err := rl.Readline()
+		if err != nil {
+			if err == readline.ErrInterrupt {
+				if len(input) == 0 {
+					fmt.Println("再见！")
+					return
+				}
+				continue
+			}
+			if err == io.EOF {
+				fmt.Println("再见！")
+				return
+			}
+			break
 		}
-		input := strings.TrimSpace(scanner.Text())
 
+		input = strings.TrimSpace(input)
 		if input == "" {
 			continue
 		}
@@ -122,37 +143,14 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 			fmt.Println("再见！")
 			return
 		}
-		if input == "/paste" {
-			input = readPaste(scanner)
-			if input == "" {
-				continue
-			}
-		}
 
 		reporter.spin.start("正在处理...")
 		sess.Append(schema.Message{Role: schema.RoleUser, Content: input})
-		err := eng.Run(context.Background(), sess, reporter)
+		err = eng.Run(context.Background(), sess, reporter)
 		reporter.spin.halt()
 		if err != nil {
 			log.Printf("运行错误: %v\n", err)
 		}
 		fmt.Println()
 	}
-}
-
-func readPaste(scanner *bufio.Scanner) string {
-	fmt.Println("(多行粘贴模式，粘贴内容后输入 . 回车结束)")
-	var lines []string
-	for {
-		fmt.Print(".. ")
-		if !scanner.Scan() {
-			break
-		}
-		line := scanner.Text()
-		if line == "." {
-			break
-		}
-		lines = append(lines, line)
-	}
-	return strings.Join(lines, "\n")
 }
