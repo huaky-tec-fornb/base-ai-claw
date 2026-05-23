@@ -82,9 +82,13 @@ func (s *Session) GetWorkingMemory(limit int, maxChars int) []schema.Message {
 		totalChars += chars
 	}
 
-	// 去掉前端的孤儿 ToolResult
+	// 去掉前端的孤儿 Tool 消息（没有对应的 assistant tool_calls）
 	for len(result) > 0 {
-		if result[0].Role == schema.RoleUser && result[0].ToolCallID != "" {
+		first := result[0]
+		if first.Role == schema.RoleTool && first.ToolCallID != "" {
+			result = result[1:]
+		} else if first.Role == schema.RoleUser && first.ToolCallID != "" {
+			// 兼容旧数据（早期版本用 RoleUser 存 tool 结果）
 			result = result[1:]
 		} else {
 			break
