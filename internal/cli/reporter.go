@@ -297,19 +297,26 @@ func (r *rawReader) readPasteContent(chars *[]rune, pos *int) {
 		if err != nil {
 			break
 		}
-		if b == 0x1b && r.matchExact("[201~") {
-			break
+
+		if b == 0x1b {
+			if r.tryMatchPasteEnd(&buf) {
+				break
+			}
+			continue
 		}
+
 		// \r\n → \n
 		if b == '\r' {
-			if r.matchExact("\n") {
-				b = '\n'
+			buf = append(buf, '\n')
+			if next, _ := r.stdin.Peek(1); len(next) > 0 && next[0] == '\n' {
+				r.stdin.ReadByte()
 			}
+			continue
 		}
+
 		buf = append(buf, b)
 	}
 
-	// 批量插入：在 pos 处插入整个粘贴内容
 	pasted := []rune(string(buf))
 	newChars := make([]rune, 0, len(*chars)+len(pasted))
 	newChars = append(newChars, (*chars)[:*pos]...)
@@ -321,18 +328,26 @@ func (r *rawReader) readPasteContent(chars *[]rune, pos *int) {
 	r.redrawLine(*chars, *pos)
 }
 
-// matchExact Peek 检查后续字节是否精确匹配，匹配则消费并返回 true。
-func (r *rawReader) matchExact(expected string) bool {
-	peeked, err := r.stdin.Peek(len(expected))
-	if err != nil || len(peeked) < len(expected) {
-		return false
+// tryMatchPasteEnd 检查并消费 \x1b[201~（开头 \x1b 已读）。
+// 匹配成功返回 true；失败则把已读的字节追加到 buf。
+func (r *rawReader) tryMatchPasteEnd(buf *[]byte) bool {
+	marker := []byte{'[', '2', '0', '1', '~'}
+	read := make([]byte, 0, len(marker))
+	for _, expected := range marker {
+		b, err := r.stdin.ReadByte()
+		if err != nil {
+			*buf = append(*buf, read...)
+			return false
+		}
+		read = append(read, b)
+		if b != expected {
+			*buf = append(*buf, read...)
+			return false
+		}
 	}
-	if string(peeked) != expected {
-		return false
-	}
-	r.stdin.Discard(len(expected))
 	return true
 }
+
 
 // readESC 读取 ESC 序列（不包含开头的 0x1b）
 func (r *rawReader) readESC() string {
