@@ -48,7 +48,7 @@ func (c *Compactor) Compact(msgs []schema.Message, remainingBudget int) []schema
 		newMsg := msg
 		isInWorkingMemory := i >= protectStartIndex
 
-		if msg.Role == schema.RoleUser && msg.ToolCallID != "" {
+		if (msg.Role == schema.RoleTool || msg.Role == schema.RoleUser) && msg.ToolCallID != "" {
 			if !isInWorkingMemory {
 				// 远期工具输出：全量掩码
 				if len(msg.Content) > 200 {
