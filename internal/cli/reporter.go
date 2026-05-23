@@ -118,6 +118,7 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 	fmt.Println("Shows CLI 已启动")
 	fmt.Println()
 
+	turn := 0
 	for {
 		input, err := rl.Readline()
 		if err != nil {
@@ -151,6 +152,7 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 		if err != nil {
 			log.Printf("运行错误: %v\n", err)
 		}
-		fmt.Println()
+		turn++
+		fmt.Printf("\n\033[90m──── 第 %d 轮结束 ────\033[0m\n\n", turn)
 	}
 }
