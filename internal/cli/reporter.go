@@ -118,6 +118,13 @@ func RunCLI(eng *engine.AgentEngine, workDir string) {
 	fmt.Println("Shows CLI 已启动")
 	fmt.Println()
 
+	// —— 启动巡检：模型扫描 claw/memory/，转换格式、合并重复 ——
+	reporter.spin.start("正在巡检记忆...")
+	sess.Append(schema.Message{Role: schema.RoleUser, Content: "[系统指令] 检查 claw/memory/ 目录，执行启动巡检：转换纯文本为 frontmatter 格式、检查 [待确认] 项目、合并重叠记忆。"})
+	eng.Run(context.Background(), sess, reporter)
+	reporter.spin.halt()
+	fmt.Println()
+
 	for {
 		input, err := rl.Readline()
 		if err != nil {
