@@ -20,6 +20,7 @@ A minimal AI coding agent that runs in your terminal. It reads, writes, edits fi
 - **Skills system / 技能系统** — SKILL.md-based, plaintext + AES-256-GCM encrypted dual mode / 明文+加密双模式
 - **Plan mode / 计划模式** — PLAN.md + TODO.md state externalization with checkpoint resume / 状态外部化，断点续传
 - **Self-healing / 自愈** — RecoveryManager injects fix hints on tool failures / 工具失败自动注入修复提示
+- **Dead-loop prevention / 死循环防护** — ReminderInjector detects repeated failures and injects intervention nudges / 连续失败≥3次自动注入打断指令
 - **Adaptive compaction / 自适应压缩** — dual-budget working memory + real token-budget-driven compression / 双维度工作记忆 + 实时 Token 自适应压缩
 - **Safe sandbox / 沙箱安全** — all file operations confined to `workspace/` / 文件操作限制在 workspace 内
 - **Cross-platform / 跨平台** — macOS, Linux, Windows
@@ -96,6 +97,7 @@ base-ai-claw/
 │   │   └── skill.go              # SKILL.md + memory loader / 技能+记忆加载
 │   ├── engine/
 │   │   ├── loop.go               # Think → Act → Execute loop / Agent 主循环
+│   │   ├── reminder.go           # Dead-loop detection & intervention / 死循环检测与打断
 │   │   ├── reporter.go           # Reporter interface / 报告器接口
 │   │   └── terminal_reporter.go  # Terminal output reporter / 终端输出器
 │   ├── provider/
@@ -148,7 +150,9 @@ Phase 1: Thinking (无工具，纯推理)
     ↓
 Phase 2: Action (带工具，并行执行)
     ↓
-工具结果 → Session → 循环直到无工具调用
+工具结果 → Session → ReminderInjector 死循环检测
+    ↓
+无干预 / 注入打断消息 → 循环直到无工具调用
     ↓
 API usage.prompt_tokens → 回写 Session → 下轮预算重算
 ```
@@ -264,6 +268,42 @@ Enable via `planMode=true`. Agent externalizes state into `PLAN.md` + `TODO.md` 
 ## Self-Healing / 自愈
 
 工具调用失败时，RecoveryManager 向错误消息注入修复提示，引导模型重新读文件、核对内容、重试。
+
+---
+
+## Dead-Loop Prevention / 死循环防护
+
+模型有时会陷入"执念"——同一个工具调用反复失败，却不断用相同参数重试。ReminderInjector 在每个 Agent 循环末尾检测这种模式并强力打断。
+
+The model sometimes gets fixated — retrying the same failing tool call with identical arguments. ReminderInjector detects this pattern after each agent loop and forcefully intervenes.
+
+### How it works / 工作原理
+
+```
+工具执行 → normalizeArgs (JSON 标准化 + 路径归一化)
+    ↓
+generateFingerprint (MD5 hash of toolName + normalizedArgs)
+    ↓
+成功 → 清除该指纹计数，放行
+失败 → 累加计数
+    ↓
+连续失败 ≥ 3 次 → 注入强制 User 消息到 Session 末尾
+```
+
+**Arguments normalization / 参数标准化**: JSON keys sorted, path fields normalized to absolute, string fields trimmed. This ensures `read_file("workspace/foo")` and `read_file("/Users/x/workspace/foo")` produce the same fingerprint.
+
+**Intervention message / 干预消息**: 一条严厉的 SYSTEM REMINDER 警告，告知模型已连续失败 N 次，要求立即改变策略或向用户求助。
+
+**Map protection / 内存保护**: 指纹 map 超过 100 条时自动重置，防止长会话内存膨胀。
+
+### When it triggers / 触发条件
+
+| Condition / 条件 | Action / 行为 |
+|---|---|
+| Tool succeeds / 工具成功 | Reset fingerprint counter / 重置该指纹计数 |
+| Failure 1-2 / 第1-2次失败 | Count, no intervention / 仅计数，不干预 |
+| Failure ≥3 with same fingerprint / 同一指纹≥3次失败 | Inject interruption nudge / 注入打断提示 |
+| Map > 100 entries / 超过100条 | Full reset / 全量重置 |
 
 ---
 
